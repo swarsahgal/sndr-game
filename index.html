@@ -751,7 +751,17 @@ function finish(){
 /* ---------- sound: tiny synth beat, placeholder for real tracks ---------- */
 const Sound = (() => {
   let ac = null, out = null, master = null, songGain = null, src = null, songT0 = 0, songDur = 0, muted = false, noise = null, songBuf = null, pausedAt = null;
+  // iPhones play web audio through the ringer, so the silent switch mutes the game. Telling Safari this is media
+  // playback (and starting a silent <audio> clip inside the tap, for older iOS) makes it play like music instead
+  let unlocked = false;
+  function unlockMedia(){
+    if (unlocked) return; unlocked = true;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    try { const el = document.createElement('audio'); el.setAttribute('playsinline', ''); el.loop = true; el.volume = 0.01;
+      el.src = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'; const p = el.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  }
   function init(){
+    unlockMedia();
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
     try {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
