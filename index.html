@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SNDR Game – Core Loop v0</title>
+<style>
+  :root { --orange:#ff7a1a; --blue:#4db2ff; --red:#ff4d5e; --ink:#0b0720; --paper:#f4efe6; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--ink); color:var(--paper); overflow:hidden;
+    font-family: "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif; -webkit-user-select:none; user-select:none; touch-action:none; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #bg, #gl { pointer-events:none; }
+  .overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; padding:20px;
+    background:rgba(11,7,32,.78); backdrop-filter: blur(3px); }
+  .overlay[hidden] { display:none; }
+  .panel { width:min(460px, 100%); max-height:100%; overflow:auto; }
+  .eyebrow { font-size:11px; letter-spacing:.22em; text-transform:uppercase; color:var(--orange); font-weight:700; }
+  h1 { font-size:clamp(34px, 9vw, 54px); line-height:.95; margin:10px 0 14px; font-weight:900; letter-spacing:-.02em; text-transform:uppercase; }
+  p { margin:0 0 14px; line-height:1.45; color:#cfc7e6; font-size:15px; }
+  .text-msg { display:inline-block; background:#2a2350; border-radius:16px 16px 16px 4px; padding:9px 14px; font-size:15px; color:#fff; margin-bottom:16px; }
+  .tracks { display:grid; gap:8px; margin:16px 0 12px; }
+  button { font:inherit; color:inherit; cursor:pointer; border:0; }
+  .track { text-align:left; background:#1a1438; border:1.5px solid #3a3168; border-radius:12px; padding:12px 14px;
+    display:grid; grid-template-columns:1fr auto; gap:2px 12px; align-items:center; }
+  .track:hover, .track:focus-visible { border-color:var(--orange); outline:none; }
+  .track b { font-size:16px; }
+  .track small { color:#9d94c2; font-size:12px; grid-column:1; }
+  .energy { grid-row:1 / span 2; grid-column:2; display:flex; gap:3px; align-items:flex-end; height:24px; }
+  .energy i { width:5px; background:#3a3168; border-radius:2px; }
+  .energy i.on { background:var(--orange); }
+  .hint { font-size:12px; color:#9d94c2; }
+  .legend { display:flex; gap:16px; font-size:13px; margin:4px 0 2px; color:#cfc7e6; flex-wrap:wrap; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0; }
+  .stat { background:#1a1438; border-radius:10px; padding:10px 12px; }
+  .stat span { display:block; font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:#9d94c2; }
+  .stat b { font-size:22px; font-variant-numeric:tabular-nums; }
+  .medals { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .medal { border:1.5px solid #3a3168; color:#6f6796; border-radius:999px; padding:6px 12px; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+  .medal.on { border-color:var(--orange); color:var(--orange); background:rgba(255,122,26,.1); }
+  .row { display:flex; gap:8px; }
+  .btn { background:var(--orange); color:#1a0c00; font-weight:800; padding:13px 18px; border-radius:12px; flex:1; text-transform:uppercase; letter-spacing:.06em; font-size:14px; }
+  .btn.ghost { background:transparent; color:var(--paper); border:1.5px solid #3a3168; }
+  .drop { width:100%; text-align:left; background:transparent; border:1.5px dashed #5a4f94; border-radius:12px; padding:12px 14px; color:#cfc7e6; font-size:14px; margin-bottom:12px; }
+  .drop:hover, .drop:focus-visible, .drop.over { border-color:var(--orange); color:#fff; outline:none; }
+  .drop small { display:block; color:#9d94c2; font-size:12px; margin-top:2px; }
+  .track.song { border-color:var(--orange); }
+  .forget { background:none; color:#9d94c2; font-size:12px; text-decoration:underline; padding:0 0 12px; display:block; }
+  .forget[hidden] { display:none; }
+  .diff { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:13px; color:#cfc7e6; }
+  .diff[hidden] { display:none; }
+  .seg { display:flex; flex:1; border:1.5px solid #3a3168; border-radius:10px; overflow:hidden; }
+  .seg button { flex:1; background:transparent; padding:9px 6px; font-size:13px; font-weight:700; color:#9d94c2; }
+  .seg button + button { border-left:1.5px solid #3a3168; }
+  .seg button[aria-pressed="true"] { background:var(--orange); color:#1a0c00; }
+  .seg button:focus-visible { outline:2px solid #fff; outline-offset:-3px; }
+  #pauseBtn { position:fixed; top:10px; right:92px; background:rgba(26,20,56,.8); border-radius:8px; padding:7px 11px; font-size:12px; color:#cfc7e6; z-index:5; }
+  #mute { position:fixed; top:10px; right:10px; background:rgba(26,20,56,.8); border-radius:8px; padding:7px 10px; font-size:12px; color:#cfc7e6; z-index:5; }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<canvas id="gl"></canvas>
+<canvas id="c"></canvas>
+<button id="mute" aria-label="Toggle sound">sound: on</button>
+<button id="pauseBtn" aria-label="Pause" hidden>❚❚</button>
+
+<div class="overlay" id="menu">
+  <div class="panel">
+    <div class="eyebrow">SNDR game · core loop v0</div>
+    <h1>Lost in<br>the crowd</h1>
+    <div class="text-msg">we're by the totem!</div>
+    <p>You got split from your friends mid-set. Pick a song. Its beat, melody and energy shape the crowd and the track. Then weave back to the totem.</p>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--blue)"></i>friendly, hand up: run into them</span>
+      <span><i class="dot" style="background:var(--red)"></i>won't budge: go around</span>
+    </div>
+    <div class="tracks" id="tracks"></div>
+    <div class="diff" id="diff" hidden><span>Difficulty:</span><div class="seg" id="seg"></div></div>
+    <button class="drop" id="pick"><b>+ Add a song</b><small id="pickStatus">Choose or drop an audio file (mp3, wav, m4a). It is saved in this browser, so you only add it once. Nothing is uploaded.</small></button>
+    <button class="forget" id="forget" hidden>Forget saved songs</button>
+    <input type="file" id="file" accept="audio/*" hidden>
+    <div class="hint">Move the mouse or trackpad to steer. ← → or A / D also work. On a phone: slide your finger left and right. Esc pauses.</div>
+  </div>
+</div>
+
+<div class="overlay" id="end" hidden>
+  <div class="panel">
+    <div class="eyebrow" id="endEyebrow">Set complete</div>
+    <h1>Found you!</h1>
+    <div class="stats" id="stats"></div>
+    <div class="medals" id="medals"></div>
+    <div class="row">
+      <button class="btn" id="again">Run it back</button>
+      <button class="btn ghost" id="change">Change track</button>
+    </div>
+  </div>
+</div>
+
+<!-- optional: songs bundled beside this file (window.SNDR_SONGS = [{ name, data: base64 audio }]). Without it, the built-in synth sets show instead -->
+
+<script>
+'use strict';
+/* =====================================================================
+   SNDR GAME — CORE LOOP v0  (Flows 1, 2, 4 from the storyboards)
+   Everything worth tuning lives in CONFIG. All art is placeholder.
+   ===================================================================== */
+const CONFIG = {
+  courseMeters: 420,        // distance to the totem
+  beatMeters: 3.2,          // world distance between rows of people (one beat)
+  laneWidth: 1.6,           // metres
+  laneSwitchRate: 16,       // keyboard / touch: how snappy lane changes are (higher = faster)
+  mouseFollowRate: 20,      // mouse / trackpad: how tightly the runner follows the pointer
+  mouseReach: 1.25,         // how far past the outer lane centres the pointer maps, in lane widths
+  cameraPitch: 0.5,         // 3D lens: 0 = level camera (wide angle, stretches things near the bottom), 0.5 = aimed halfway down at the runner (less stretch). Same view either way
+  cameraTilt: 1.67,         // how far above the runner the camera looks down from: height / distance behind. Higher = more top-down. Same on every screen shape
+  trackWidth: 0.6,          // how wide the 3 lanes are at the runner, as a share of screen height (capped by screen width)
+  meterCap: 8,              // slots per lane-meter column
+  blockerDecay: 4.0,        // seconds a red blocker sits in the meter
+  stumbleTime: 0.9,         // seconds of slowdown after a bump
+  stumbleSpeed: 0.4,        // speed multiplier at the moment of a bump
+  pickupWindow: 0.16,       // seconds before and after a blue person when running through their lane still counts, so two blues at once
+                            // can both be caught with a quick swipe. Shown as a thin white box on the track
+  bumpReach: 0.35,          // metres ahead of the runner at which a red person counts as hit
+  power: {                  // the SNDR shoe ability: a power-up appears on every drop. Its strength is the blue bars ("stacks")
+                            // in your collector when you pick it up, up to 3 lanes x meterCap
+    window: 0.3,            // seconds before and after it when running through its lane still picks it up
+    spend: false,           // true = picking it up empties the trays straight away. false = they empty when the ability ends
+    air: [0.4, 0.03, 1.1],      // seconds in the air: base, + per stack, max
+    height: [1.1, 0.11, 3.6],   // jump height in metres: base, + per stack, max
+    wave: [8, 2.4, 60],         // metres ahead of the landing that the shockwave clears of reds: base, + per stack, max
+    field: [2, 0.35, 10],       // seconds the force field around the runner lasts after landing: base, + per stack, max
+    fullCharge: true,           // all three trays full when you grab it: the field lasts to the end of that chorus instead (if that is longer)
+    overflowPoints: 50,         // a blue caught in a tray that is already full: points, and the tray stays full
+    fieldReach: 4.5,            // metres ahead of the runner, across all three lanes, that the field pushes reds away from
+    points: 50,             // per red knocked away
+  },
+  highFivePoints: 100,
+  cleanLanePoints: 2500,
+  catchUp: 1.25,            // sprint multiplier used to get back in step with the music after a stumble
+  songClipSeconds: 0,       // your own song: 0 = play the whole song, or e.g. 90 for a shorter run
+  chorusAt: {               // optional: set where the choruses start by hand, if the analysis gets a song wrong. The song card shows
+                            // what it found. Key: part of the song's name. Value: start times. Each chorus then lasts chorusBars
+    // 'Blood In Your Eyes': ['0:42', '1:18', '1:51'],
+  },
+  chorusBars: 16,
+  patterns: {               // how the crowd is placed on the song's musical events (see buildCourse and placeCrowd)
+    rudeBehind: [0.13, 0.34],// chance of a rude person in the lane you just left: base + this * energy
+    rudeThird: 0.25,        // chance (times energy squared) of one in the remaining lane too
+    jumpEnergy: 0.7,        // above this energy, a bar can be side-to-side jumps
+    jumpChance: 0.2,
+    jumpGap: 0.3,           // seconds needed between steps before a side-to-side jump is allowed
+    coChance: 0.6,          // the strongest hits may add a second friendly person in another lane: a choice of two
+    fillBeats: 2,           // if no event comes for longer than this many beats, the line keeps stepping every 2 beats
+    holdBeats: 1,           // a sound that rings at least this many beats, with nothing after it, becomes a line of friendly people in one lane
+  },
+  difficulty: {             // the song's events, energy and drops stay the same; these change how many are used and how many people block you
+    easy:   { label: 'Easy',   minGap: 0.38, weakShare: 0.12, rudeScale: 0.45, jumpChance: 0 },
+    medium: { label: 'Medium', minGap: 0.25, weakShare: 0.2,  rudeScale: 1 },
+    hard:   { label: 'Hard',   minGap: 0.17, weakShare: 0.28, rudeScale: 1.4, jumpChance: 0.35 },
+  },
+  track: {                  // how the song shapes the track itself (see makePath). One signal, intensity, sets the slope; the slope sets the pace
+    mix: [0.45, 0.35, 0.2], // what counts as intensity: loudness, how busy it is (hits per moment), bass weight
+    follow: 0.35,           // 0 = slope follows whole sections only, 1 = slope follows every phrase
+    attack: 0.35,           // how fast the track tips into a dive when the music kicks in (per quarter-beat, 1 = instantly)
+    release: 0.12,          // how slowly it levels out and climbs again when the music eases
+    hill: [0.14, 0.22],     // steepest climb (calmest moments) and steepest dive (most intense moments)
+    speed: [0.55, 2.2],     // pace on the steepest climb and the steepest dive, as a multiple of the base pace
+    speedCurve: 1.0,        // 1 = straight mapping; above 1 stays slower for longer on gentle slopes
+    rank: 0.35,             // how much intensity is judged by rank within the song (1) versus by actual level (0). Lower keeps a quiet intro from becoming the steepest climb
+    momentum: 0.5,          // seconds the runner takes to pick up or lose speed after the slope changes
+    pump: 0.05,             // small surge on each strong beat (0 = off)
+    chorusLift: 0.3,        // extra intensity inside every chorus the analysis finds, so the track speeds up when one starts (0 = off)
+    melody: 0,              // optional: blend the melody's rise and fall into intensity (0 = off; also skips the melody analysis)
+    zoom: 0.16,             // camera pulls back when fast and pushes in when slow (0 = off)
+    curve: 0.013,           // how sharply the track can bend (1 / metres); more intense sections bend harder
+    pitchFollow: 0.45,      // how much the camera tips with the slope you are on (0 = stays level)
+  },
+  leadInRows: 7,            // empty rows before the crowd starts
+  runOutRows: 5,            // empty rows before the totem
+  tracks: [
+    { id:'warmup',    name:'Warm-up set',   sub:'110 BPM · thin crowd',    bpm:110, energy:0.30, seed:11 },
+    { id:'sunset',    name:'Sunset set',    sub:'126 BPM · filling in',    bpm:126, energy:0.58, seed:23 },
+    { id:'headliner', name:'Headliner set', sub:'140 BPM · shoulder to shoulder', bpm:140, energy:0.88, seed:37 },
+  ],
+};
+
+/* ---------- PLUR hook (Flow 2.3, still TBD) ---------------------------
+   The courtesy mechanic plugs in here. Before a bump is applied the game
+   asks PLUR.soften(person). Return true to turn the bump into a pass.
+   Variants to try later: beat-timed "excuse me", hold-to-dance-through,
+   automatic courtesy that costs speed. */
+const PLUR = { soften(person) { return false; } };
+
+/* ---------- utilities ---------- */
+function rng(seed){ let a = seed >>> 0; return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const laneX = i => (i - 1) * CONFIG.laneWidth;
+
+/* ---------- course generation ----------
+   The crowd is choreography: a line of friendly people that changes lane on
+   every beat, so following it means moving to the music. Each bar (4 beats)
+   picks a step pattern:
+     sweep    left-centre-right-centre, across the whole track
+     shuffle  back and forth between the centre and one side
+     jump     side to side, skipping the centre (loud sections only)
+   Rude people stand in the lane you just left, so running straight is what
+   gets you bumped. Energy sets how many of them there are; strong off-beats
+   in loud sections add a double-time step between beats.
+   rows = [{ z, e (energy 0..1), on (beat strength), off (off-beat strength) }] */
+// evs: chosen events in time order { t, z, s strength 0..1, e energy 0..1, hold seconds, fill }
+//   strong events -> a friendly person on the line, which steps to a new lane each time
+//   the weakest events (weakShare) -> a person who won't budge, in the lane you are standing in
+//   a long ringing sound -> a line of friendly people in one lane until it stops
+function placeCrowd(evs, r, level, beatOf, zAt){
+  const people = [], P = Object.assign({ rudeScale: 1, weakShare: 0.2 }, CONFIG.patterns, level || {}); let friendlyTotal = 0, lane = 1, dir = r() < 0.5 ? -1 : 1, side = 1, motif = 'sweep', bar = -1, lastT = -9, prevRude = false;
+  // z: where they stand. zA..zB: the stretch of track where running through their lane counts (blue only; red is a single point)
+  const add = (type, l, z, t) => {
+    let zA = z - CONFIG.bumpReach, zB = zA;
+    if (type === 'friendly'){ friendlyTotal++; zA = Math.min(z, zAt(t - CONFIG.pickupWindow)); zB = Math.max(z, zAt(t + CONFIG.pickupWindow)); }
+    people.push({ type, lane: l, z, zA, zB, done: false, gone: false, hue: r(), phase: r() * 6.28 });
+  };
+  const step = jumpOk => {
+    if (motif === 'jump' && jumpOk) return lane === 0 ? 2 : lane === 2 ? 0 : (r() < 0.5 ? 0 : 2);
+    if (motif === 'shuffle') return lane === 1 ? 1 + side : 1;
+    if (lane + dir < 0 || lane + dir > 2) dir = -dir; return lane + dir;
+  };
+  const real = evs.filter(v => !v.fill).map(v => v.s), weakCut = real.length ? percentile(real, P.weakShare) : -1;
+  evs.forEach((ev, i) => {
+    const e = ev.e, b = Math.floor(beatOf(ev.t) / 4);
+    if (b !== bar){ bar = b; const x = r(); motif = e > P.jumpEnergy && x < P.jumpChance ? 'jump' : x < 0.6 ? 'sweep' : 'shuffle'; side = r() < 0.5 ? -1 : 1; }
+    if (!ev.fill && ev.s <= weakCut && i > 0 && !prevRude){ add('rude', lane, ev.z, ev.t); prevRude = true; return; }   // weak hit: someone planted where you are, so you have to move (never twice in a row)
+    prevRude = false;
+    const from = lane; lane = step(ev.t - lastT >= P.jumpGap); lastT = ev.t; add('friendly', lane, ev.z, ev.t);
+    if (Math.abs(lane - from) === 2){ if (r() < 0.35 * e * P.rudeScale) add('rude', 1, ev.z, ev.t); }
+    else {
+      if (r() < (P.rudeBehind[0] + P.rudeBehind[1] * e) * P.rudeScale) add('rude', from, ev.z, ev.t);   // the lane you just left
+      if (r() < P.rudeThird * e * e * P.rudeScale) add('rude', 3 - lane - from, ev.z, ev.t);            // the remaining lane
+    }
+    if (ev.s > 0.93 && r() < P.coChance){ const other = [0, 1, 2].find(l => l !== lane && l !== from); if (other !== undefined && !people.some(p => p.z === ev.z && p.lane === other)) add('friendly', other, ev.z, ev.t); }
+    if (ev.hold > 0){ const q = 60 / 4 / ev.bpm; for (let t = ev.t + q; t < ev.t + ev.hold - q * 0.5; t += q) add('friendly', lane, zAt(t), t); lastT = ev.t + ev.hold; }
+  });
+  people.sort((a, b) => a.z - b.z);
+  return { people, friendlyTotal };
+}
+/* ---------- the track itself ----------
+   The track is a path through the song, four pieces per beat. The music decides:
+     slope  intense music tips the track into a dive; calm music makes it climb. Intensity is
+            loudness, how busy it is and bass weight, ranked against the rest of the same song
+     pace   comes from the slope, with momentum: fast down the dives, slow up the climbs.
+            Beats are further apart on the ground when it is fast, but always the same time
+            apart, so the choreography is exactly as hard at any pace
+     bends  a new bend every 8 beats, sharper when it is loud
+   tl = { beats[] (seconds), period, energy[], on[], off[], duration, and optionally, 4 per beat:
+          fine[] loudness, dens[] busy-ness, bass[], pitch[] melody note, mconf[] how clear the melody is } */
+const SUB = 4;
+function makePath(tl, seed){
+  const nb = tl.beats.length, n = nb * SUB, K = n + 48 * SUB, P = tl.period, step = P / SUB, t0 = tl.beats[0], C = CONFIG.track, r = rng(seed + 5);
+  const slowAt = j => tl.energy[clamp(j >> 2, 0, nb - 1)], fineAt = j => tl.fine ? tl.fine[clamp(j, 0, n - 1)] : slowAt(j);
+  const avg = (fn, w) => { const a = new Float32Array(K); for (let k = 0; k < K; k++){ let sum = 0; for (let j = -w; j <= w; j++) sum += fn(k + j); a[k] = sum / (2 * w + 1); } return a; };
+  const nominal = CONFIG.beatMeters / P;
+  const v = new Float64Array(K), D = new Float64Array(K), Hh = new Float64Array(K), X = new Float64Array(K), th = new Float64Array(K);
+  const surge = [1, 0.2, -0.5, -0.7];   // shape of the push across one beat; averages to zero so it adds feel, not distance
+  // intensity per quarter-beat, judged against the rest of this song (mostly by rank, so a heavily compressed master still spreads out)
+  const measure = a => { const lo = percentile(a, 0.05), hi = percentile(a, 0.95), rk = rankOf(a); return rk.map((r, i) => C.rank * r + (1 - C.rank) * clamp((a[i] - lo) / Math.max(1e-6, hi - lo), 0, 1)); };
+  const blur = (a, w) => { const out = new Float32Array(n); for (let i = 0; i < n; i++){ let sum = 0, c = 0; for (let j = Math.max(0, i - w); j <= Math.min(n - 1, i + w); j++){ sum += a[j]; c++; } out[i] = sum / c; } return out; };
+  const parts = [[tl.fine || Float32Array.from({ length: n }, (_, j) => fineAt(j)), C.mix[0]], [tl.dens, C.mix[1]], [tl.bass, C.mix[2]]].filter(x => x[0] && x[0].length >= n);
+  const I = new Float32Array(n); let wsum = 0;
+  for (const [a, w] of parts){ const mm = measure(blur(a, 2)); for (let j = 0; j < n; j++) I[j] += mm[j] * w; wsum += w; }
+  const sect = blur(I, 4 * SUB), mixed = new Float32Array(n);
+  for (let j = 0; j < n; j++) mixed[j] = (C.follow * I[j] + (1 - C.follow) * sect[j]) / wsum;
+  // melody: the pace climbs and falls with the tune. Where no clear tune can be heard, it falls back to intensity
+  if (tl.pitch && tl.pitch.length >= n && C.melody > 0){
+    const pn = measure(blur(tl.pitch, 3)), br = tl.bright && tl.bright.length >= n ? measure(blur(tl.bright, 3)) : null, pr = br ? pn.map((x, j) => 0.5 * x + 0.5 * br[j]) : pn;
+    const cf = tl.mconf ? blur(tl.mconf, 3) : null, cref = cf ? (percentile(cf, 0.7) || 1) : 1;
+    for (let j = 0; j < n; j++){ const c = cf ? clamp(cf[j] / cref, 0, 1) : 1; mixed[j] = C.melody * (c * pr[j] + (1 - c) * mixed[j]) + (1 - C.melody) * mixed[j]; }
+  }
+  if (tl.sections && C.chorusLift > 0) for (const x of tl.sections) if (x.chorus) for (let j = x.b0 * SUB; j < Math.min(n, x.b1 * SUB); j++) mixed[j] += C.chorusLift;
+  const M = measure(mixed), mAt = k => M[clamp(k, 0, n - 1)], pace = new Float32Array(K), inten = new Float32Array(K), slope = new Float32Array(K);
+  // intensity -> slope -> pace. The track tips into a dive quickly when the music kicks in and levels out slowly;
+  // the runner then gains or loses speed toward what that slope gives, with some momentum, like rolling downhill
+  let lvl = mAt(0), vv = 0; const gain = 1 - Math.exp(-step / C.momentum);
+  for (let k = 0; k < K; k++){
+    const raw = mAt(k), hit = Math.min(1, tl.on[clamp(k >> 2, 0, nb - 1)]);
+    lvl += (raw - lvl) * (raw > lvl ? C.attack : C.release); inten[k] = lvl;
+    slope[k] = lvl >= 0.5 ? -C.hill[1] * (2 * lvl - 1) : C.hill[0] * (1 - 2 * lvl);
+    const down = (C.hill[0] - slope[k]) / (C.hill[0] + C.hill[1]);   // 0 on the steepest climb, 1 on the steepest dive
+    const target = C.speed[0] + (C.speed[1] - C.speed[0]) * Math.pow(down, C.speedCurve);
+    pace[k] = vv = k ? vv + (target - vv) * gain : target;
+    v[k] = nominal * vv * (1 + C.pump * surge[k % SUB] * hit * (0.3 + 0.7 * lvl));
+  }
+  D[0] = v[0] * t0; let c = 0, tgt = 0;
+  for (let k = 0; k < K - 1; k++){
+    const ds = v[k] * step; D[k + 1] = D[k] + ds;
+    Hh[k + 1] = Hh[k] + slope[k] * ds;
+    if (k % (8 * SUB) === 0) tgt = (r() * 2 - 1) * C.curve * (0.35 + 0.65 * inten[k]);
+    c += (tgt - c) * 0.055; th[k + 1] = th[k] + c * ds; X[k + 1] = X[k] + th[k] * ds + 0.5 * c * ds * ds;
+  }
+  const idx = t => clamp(Math.floor((t - t0) / step), 0, K - 2);
+  const path = {
+    distAt(t){ if (t < t0) return v[0] * t; const i = idx(t); return D[i] + v[i] * (t - t0 - i * step); },   // where the music is, in metres
+    speedAt(t){ return v[idx(t)]; },
+    paceAt(t){ return clamp((pace[idx(t)] - C.speed[0]) / (C.speed[1] - C.speed[0]), 0, 1); },   // 0 = slowest, 1 = fastest
+    distAtBeat(u){ const x = u * SUB, i = clamp(Math.floor(x), 0, K - 2); return D[i] + (D[i + 1] - D[i]) * (x - i); },
+    energyAtBeat(k){ return inten[clamp(Math.round(k * SUB), 0, K - 1)]; },   // intensity 0..1 (drives track colour and stage lights)
+    at(dist){   // beat number u, sideways position X, height H, heading th and slope g of the track at a distance along it
+      let lo = 0, hi = K - 2; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (D[m] <= dist) lo = m; else hi = m - 1; }
+      const ds = D[lo + 1] - D[lo], d = clamp(dist - D[lo], -3 * ds, ds), cs = (th[lo + 1] - th[lo]) / ds, gs = (Hh[lo + 1] - Hh[lo]) / ds;
+      return { u: (lo + d / ds) / SUB, X: X[lo] + th[lo] * d + 0.5 * cs * d * d, th: th[lo] + cs * d, H: Hh[lo] + gs * d, g: gs }; },
+  };
+  path.total = path.distAt(tl.duration);
+  return path;
+}
+function timelineFor(track){
+  if (track.song){ const a = track.song.analysis; return { beats: a.beats, period: 60 / a.bpm, energy: a.energy, on: a.on, off: a.off, fine: a.fine, dens: a.dens, bass: a.bass, pitch: a.pitch, bright: a.bright, mconf: a.mconf, events: a.events, sections: a.sections, duration: a.duration, lead: 2.6, tail: 3.2 }; }
+  // the built-in sets breathe: energy rises and falls every 32 beats
+  // and every 16 beats they build for 12 beats, then hit and release, so the pace has something to follow
+  const P = 60 / track.bpm, n = Math.round(CONFIG.courseMeters / CONFIG.beatMeters), beats = [], energy = [], on = [], off = [], fine = [];
+  for (let k = 0; k < n; k++){ const e = clamp(track.energy + 0.22 * Math.sin(k / 32 * 2 * Math.PI), 0, 1); beats.push(k * P); energy.push(e); on.push(1); off.push(k % 16 >= 8 ? 0.9 : 0.2);
+    for (let q = 0; q < 4; q++){ const ph = (k % 16 + q / 4) / 16; fine.push(clamp(e + (ph < 0.75 ? -0.25 + 0.4 * ph / 0.75 : 0.35 - 0.5 * (ph - 0.75) / 0.25), 0, 1)); } }
+  // a simple lead line, two notes a beat, wandering up and down an A-minor pentatonic scale
+  const rm = rng(track.seed + 77), scale = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24], notes = [], pitch = []; let deg = 4, dir = 1;
+  for (let h = 0; h < 2 * n; h++){ if (rm() > 0.78) dir = -dir; if (rm() < 0.8) deg += dir * (rm() < 0.75 ? 1 : 2); if (deg <= 0){ deg = 0; dir = 1; } if (deg >= scale.length - 1){ deg = scale.length - 1; dir = -1; }
+    notes.push(57 + scale[deg]); pitch.push(scale[deg], scale[deg]); }
+  return { beats, period: P, energy, on, off, fine, pitch, notes, duration: n * P, lead: CONFIG.leadInRows * P - 0.01, tail: CONFIG.runOutRows * P };
+}
+// a power-up on every drop, in a lane that is free right then (preferring the lane the blue line is in just before),
+// with any red cleared from in front of it so it is always fair to reach
+function addPowerUps(people, dropTimes, dropEnds, path, r){
+  const W = CONFIG.power.window;
+  for (const [ti, t] of dropTimes.entries()){
+    const z = path.distAt(t), zA = path.distAt(t - W), zB = path.distAt(t + W);
+    const busy = [0, 1, 2].map(l => people.some(p => p.lane === l && p.type === 'friendly' && Math.abs(p.z - z) < 2.5));
+    let prev = null; for (const p of people) if (p.type === 'friendly' && p.z < z) prev = p;
+    let lane = prev && !busy[prev.lane] ? prev.lane : [1, 0, 2].find(l => !busy[l]); if (lane === undefined) lane = 1;
+    for (let i = people.length - 1; i >= 0; i--){ const p = people[i]; if (p.type === 'rude' && p.lane === lane && p.z > zA - 6 && p.z < zB + 1) people.splice(i, 1); }
+    people.push({ type: 'power', lane, z, zA, zB, until: dropEnds[ti], done: false, gone: false, hue: 0, phase: r() * 6.28 });
+  }
+  people.sort((a, b) => a.z - b.z);
+}
+function buildCourse(track){
+  const tl = timelineFor(track), path = makePath(tl, track.seed), r = rng(track.seed), drops = [], P = tl.period, bpm = 60 / P;
+  const level = Object.assign({}, CONFIG.difficulty.medium, track.song ? CONFIG.difficulty[difficulty] : {});
+  let lastDrop = -99;
+  const dropTimes = [], dropEnds = [];
+  if (tl.sections){   // a song: the start of every chorus (a chorus that follows something that is not a chorus)
+    tl.sections.forEach((x, i) => { if (x.start && tl.beats[x.b0] >= tl.lead){
+      let j = i; while (j + 1 < tl.sections.length && tl.sections[j + 1].chorus && !tl.sections[j + 1].start) j++;   // the chorus runs on to here
+      drops.push(path.distAtBeat(x.b0)); dropTimes.push(tl.beats[x.b0]); dropEnds.push(tl.beats[Math.min(tl.beats.length - 1, tl.sections[j].b1)]); } });
+  } else
+  for (let k = 8; k < tl.beats.length; k++){ const e = tl.energy[k]; if (tl.beats[k] >= tl.lead && e - tl.energy[k - 8] > 0.38 && e > 0.6 && k - lastDrop > 24){ drops.push(path.distAtBeat(k)); dropTimes.push(tl.beats[k]); dropEnds.push(tl.beats[Math.min(tl.beats.length - 1, k + 64)]); lastDrop = k; } }
+  const beatOf = t => (t - tl.beats[0]) / P, eAt = t => tl.energy[clamp(Math.round(beatOf(t)), 0, tl.energy.length - 1)];
+  // candidate events: detected onsets for a song; for the synth sets, their beats and strong off-beats
+  let cand = tl.events;
+  if (!cand){ cand = []; tl.beats.forEach((t, k) => { cand.push({ t, s: 0.55 + 0.45 * tl.energy[k], hold: 0 }); if (tl.off[k] > 0.6 && tl.energy[k] > 0.55) cand.push({ t: t + P / 2, s: 0.35, hold: 0 }); }); }
+  cand = cand.filter(c => c.t >= tl.lead && c.t <= tl.duration - tl.tail);
+  // keep the strongest first, with at least minGap seconds between any two (how Audiosurf's runner mode places obstacles)
+  const kept = [], gap = level.minGap;
+  for (const c of [...cand].sort((a, b) => b.s - a.s)){
+    let lo = 0, hi = kept.length; while (lo < hi){ const m = (lo + hi) >> 1; if (kept[m].t < c.t) lo = m + 1; else hi = m; }
+    if ((lo > 0 && c.t - kept[lo - 1].t < gap) || (lo < kept.length && kept[lo].t - c.t < gap)) continue;
+    kept.splice(lo, 0, c);
+  }
+  // fill long silences so the line keeps moving, and turn ringing sounds with room after them into held lines
+  const evs = [], fillGap = CONFIG.patterns.fillBeats * P;
+  let prevT = tl.lead;
+  for (let i = 0; i <= kept.length; i++){
+    const nextT = i < kept.length ? kept[i].t : tl.duration - tl.tail;
+    if (nextT - prevT > fillGap) for (let t = prevT + 2 * P; t < nextT - P; t += 2 * P){ const k = Math.round(beatOf(t)); const tt = tl.beats[clamp(k, 0, tl.beats.length - 1)]; evs.push({ t: tt, s: 0, hold: 0, fill: true }); }
+    if (i < kept.length){
+      const c = kept[i], room = nextT2(i) - c.t, hold = c.hold >= CONFIG.patterns.holdBeats * P && room >= c.hold + P / 2 ? c.hold : 0;
+      evs.push({ t: c.t, s: c.s, hold, fill: false }); prevT = c.t + hold;
+    }
+  }
+  function nextT2(i){ return i + 1 < kept.length ? kept[i + 1].t : tl.duration - tl.tail; }
+  evs.sort((a, b) => a.t - b.t);
+  evs.forEach(v => { v.z = path.distAt(v.t); v.e = eAt(v.t); v.bpm = bpm; });
+  const c = placeCrowd(evs, r, level, beatOf, t => path.distAt(t));
+  addPowerUps(c.people, dropTimes, dropEnds, path, r);
+  return { people: c.people, friendlyTotal: c.friendlyTotal, drops, path, notes: tl.notes || null, events: evs.length };
+}
+
+/* ---------- audio-reactive spawning ----------
+   analyseSong() reads a decoded audio file and finds: the tempo, where the
+   beats fall, how loud each stretch is (energy 0..1), and how hard each beat
+   and off-beat hits. buildSongCourse() turns that into the crowd:
+     energy        -> how packed the crowd is and how many people won't budge
+     strong beat   -> a friendly person lands on it
+     strong off-beat in a loud section -> an extra friendly between rows
+     sudden jump in energy -> a DROP
+   Tempo is assumed steady for the whole song (true of most dance music). */
+function fft(re, im){
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++){ let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j){ let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= n; len <<= 1){ const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len){ let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++){ const a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } } }
+}
+function rankOf(a){ const o = Array.from(a.keys()).sort((i, j) => a[i] - a[j]), out = new Float32Array(a.length); o.forEach((i, r) => { out[i] = a.length > 1 ? r / (a.length - 1) : 0.5; }); return out; }   // 0 = smallest, 1 = largest
+function percentile(arr, q){ const a = Array.from(arr).sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(q * a.length))] : 0; }
+function analyseSong(buffer, clipSeconds){
+  const sr0 = buffer.sampleRate, dec = sr0 >= 32000 ? 2 : 1, sr = sr0 / dec;
+  const total = clipSeconds > 0 ? Math.min(buffer.length, Math.floor(clipSeconds * sr0)) : buffer.length;
+  const n = Math.floor(total / dec), mono = new Float32Array(n), chs = buffer.numberOfChannels;
+  for (let c = 0; c < chs; c++){ const d = buffer.getChannelData(c); for (let i = 0; i < n; i++) mono[i] += (d[i * dec] + (dec > 1 ? d[i * dec + 1] : d[i * dec])) / (2 * chs); }
+  const N = 512, hop = 256, frames = Math.max(0, Math.floor((n - N) / hop)), fps = sr / hop;
+  if (frames < fps * 8) throw new Error('That clip is too short. Use at least 10 seconds of audio.');
+  const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+  const re = new Float32Array(N), im = new Float32Array(N), prev = new Float32Array(N / 2), flux = new Float32Array(frames), lowFlux = new Float32Array(frames), rms = new Float32Array(frames), bandE = [new Float32Array(frames), new Float32Array(frames), new Float32Array(frames)], bassE = new Float32Array(frames);
+  for (let f = 0; f < frames; f++){ let e = 0; const o = f * hop;
+    for (let i = 0; i < N; i++){ const v = mono[o + i]; e += v * v; re[i] = v * win[i]; im[i] = 0; }
+    rms[f] = Math.sqrt(e / N); fft(re, im); let fl = 0, lf = 0, bs = 0;
+    for (let k = 1; k < N / 2; k++){ const m = Math.log1p(40 * Math.hypot(re[k], im[k])), d = m - prev[k]; if (d > 0){ fl += d; if (k < 6) lf += d; } if (k < 6) bs += m; prev[k] = m;
+      bandE[k < 6 ? 0 : k < 93 ? 1 : 2][f] += m; }   // low (kick, bass) / mid (vocals, synths) / high (hats, air)
+    flux[f] = fl; lowFlux[f] = lf; bassE[f] = bs; }
+  // onset envelope: flux above its local average
+  const env = new Float32Array(frames), half = Math.round(fps * 0.35), cum = new Float64Array(frames + 1);
+  for (let f = 0; f < frames; f++) cum[f + 1] = cum[f] + flux[f];
+  for (let f = 0; f < frames; f++){ const lo = Math.max(0, f - half), hi = Math.min(frames, f + half + 1); env[f] = Math.max(0, flux[f] - (cum[hi] - cum[lo]) / (hi - lo)); }
+  // a second envelope from the bass only: kicks usually sit on the beat, so it decides where the beat grid lands
+  const grid = new Float32Array(frames); let mE = 0, mL = 0;
+  for (let f = 0; f < frames; f++) cum[f + 1] = cum[f] + lowFlux[f];
+  for (let f = 0; f < frames; f++){ const lo = Math.max(0, f - half), hi = Math.min(frames, f + half + 1); grid[f] = Math.max(0, lowFlux[f] - (cum[hi] - cum[lo]) / (hi - lo)); mE += env[f]; mL += grid[f]; }
+  for (let f = 0; f < frames; f++) grid[f] = env[f] / (mE || 1) + 3 * grid[f] / (mL || 1);
+  // tempo: autocorrelation over 90-180 BPM, gently preferring ~125
+  const at = x => { const i = Math.floor(x); return i + 1 < frames ? env[i] + (env[i + 1] - env[i]) * (x - i) : 0; };
+  let best = 120, bestScore = -1;
+  for (let bpm = 90; bpm <= 180; bpm += 0.5){ const L = fps * 60 / bpm; let a1 = 0, a2 = 0;
+    for (let f = 0; f + 2 * L + 1 < frames; f += 2){ a1 += env[f] * at(f + L); a2 += env[f] * at(f + 2 * L); }
+    const sc = (a1 + 0.5 * a2) * Math.exp(-0.5 * Math.pow(Math.log2(bpm / 125) / 0.7, 2)); if (sc > bestScore){ bestScore = sc; best = bpm; } }
+  // refine tempo and find where beat one sits, by sliding a beat grid over the envelope
+  const peak = i => i < 1 || i + 1 >= frames ? 0 : Math.max(grid[i - 1], grid[i], grid[i + 1]);
+  let bpm = best, phase = 0; bestScore = -1;
+  for (let c = best - 0.6; c <= best + 0.6; c += 0.02){ const P = fps * 60 / c;
+    for (let ph = 0; ph < P; ph += 1){ let sc = 0; for (let x = ph; x < frames; x += P) sc += peak(Math.round(x)); if (sc > bestScore){ bestScore = sc; bpm = c; phase = ph; } } }
+  const P = fps * 60 / bpm, t0 = (N - hop / 2) / sr, duration = n / sr;
+  const beats = [], rawE = [], on = [], off = [], envRef = percentile(env.filter(v => v > 0), 0.9) || 1;
+  for (let x = phase; x < frames; x += P){ beats.push(x / fps + t0);
+    let e = 0, c = 0; for (let f = Math.round(x); f < Math.min(frames, Math.round(x + P)); f++){ e += rms[f]; c++; } rawE.push(Math.log10(1e-4 + (c ? e / c : 0)));
+    let a = 0, b = 0; for (let d = -2; d <= 2; d++){ a = Math.max(a, env[Math.round(x) + d] || 0); b = Math.max(b, env[Math.round(x + P / 2) + d] || 0); }
+    on.push(Math.min(1.5, a / envRef)); off.push(Math.min(1.5, b / envRef)); }
+  const lo = percentile(rawE, 0.08), hi = percentile(rawE, 0.95), energy = rawE.map((_, k) => { let a = 0, c = 0; for (let j = Math.max(0, k - 3); j <= Math.min(rawE.length - 1, k + 4); j++){ a += rawE[j]; c++; } return clamp((a / c - lo) / Math.max(1e-6, hi - lo), 0, 1); });
+  // musical events: moments where a new sound starts (a peak in the onset envelope above its surroundings), each with
+  // a strength (how big a hit it is, ranked against the rest of the song) and how long the sound keeps ringing after it
+  const events = [], wl = Math.max(2, Math.round(fps * 0.06)), wa = Math.round(fps * 0.45), cE = new Float64Array(frames + 1);
+  for (let f = 0; f < frames; f++) cE[f + 1] = cE[f] + env[f];
+  for (let f = 1; f < frames - 1; f++){
+    const v = env[f]; if (v <= 0) continue;
+    let isMax = true; for (let d = -wl; d <= wl && isMax; d++) if (d && f + d >= 0 && f + d < frames && env[f + d] > v) isMax = false;
+    if (!isMax) continue;
+    const lo = Math.max(0, f - wa), hi = Math.min(frames, f + wa + 1), local = (cE[hi] - cE[lo]) / (hi - lo);
+    if (v < 1.5 * local + 0.08 * envRef) continue;
+    let pk = 0; for (let d = 0; d < 4 && f + d < frames; d++) pk = Math.max(pk, rms[f + d]);
+    let k = 4; while (f + k < frames && k < fps * 4 && rms[f + k] > 0.7 * pk) k++;   // how long it rings
+    let t = f / fps + t0; const q = (t - beats[0]) / (60 / bpm / 4), qs = Math.round(q) * (60 / bpm / 4) + beats[0];
+    if (Math.abs(qs - t) < 0.045) t = qs;   // tidy onto the nearest sixteenth note when it is that close
+    events.push({ t, v, hold: k / fps });
+  }
+  { const rk = rankOf(events.map(e => e.v)); events.forEach((e, i) => { e.s = 0.6 * rk[i] + 0.4 * Math.min(1, e.v / envRef); delete e.v; }); }
+
+  // loudness four times a beat, so the pace can follow swells and hits and not only whole sections
+  const fineRaw = [], dens = [], bass = [];
+  for (let x = phase; x < frames; x += P) for (let q = 0; q < 4; q++){ let e = 0, dn = 0, bs = 0, c = 0;
+    for (let f = Math.round(x + q * P / 4); f < Math.min(frames, Math.round(x + (q + 1) * P / 4)); f++){ e += rms[f]; dn += env[f]; bs += bassE[f]; c++; }
+    fineRaw.push(Math.log10(1e-4 + (c ? e / c : 0))); dens.push(c ? dn / c : 0); bass.push(c ? bs / c : 0); }
+  const flo = percentile(fineRaw, 0.08), fhi = percentile(fineRaw, 0.95), fine = fineRaw.map(v => clamp((v - flo) / Math.max(1e-6, fhi - flo), 0, 1));
+  // melody: a second pass with longer windows, for pitch. Only sounds that sustain from one window to the next count (which
+  // leaves out drums), with the mid range weighted up. Two readings per quarter-beat: the note (A3 to A6) whose harmonics are
+  // strongest, and how high the sustained sound sits overall (steadier when the mix is dense and no single note stands out)
+  const N2 = 2048, hop2 = 512, fr2 = Math.max(0, Math.floor((n - N2) / hop2)), doMel = CONFIG.track.melody > 0, fps2 = sr / hop2, KB = 600;
+  const win2 = new Float32Array(N2); for (let i = 0; i < N2; i++) win2[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N2 - 1));
+  const re2 = new Float32Array(N2), im2 = new Float32Array(N2), cur = new Float32Array(KB), old = new Float32Array(KB), melF = new Float32Array(fr2), melS = new Float32Array(fr2), melC = new Float32Array(fr2), melB = new Float32Array(fr2);
+  const wgt = new Float32Array(KB), lg = new Float32Array(KB); for (let k = 1; k < KB; k++){ const fk = k * sr / N2; wgt[k] = fk < 160 ? 0.3 : Math.min(1.6, Math.sqrt(fk / 400)); lg[k] = Math.log2(fk); }
+  const cands = []; for (let c = 0; c <= 72; c++){ const f0 = 220 * Math.pow(2, c / 24), bins = []; for (let h = 1; h <= 4; h++){ const b = Math.round(h * f0 * N2 / sr); if (b < KB) bins.push(b); } bins.sub = Math.round(0.5 * f0 * N2 / sr); cands.push(bins); }
+  const hw = [1, 0.7, 0.5, 0.35];
+  // chroma: how much of each of the 12 notes (C, C#, ... B) is sounding, from sustained sound only. Used to tell sections apart
+  const pcOf = new Int8Array(KB).fill(-1); for (let k = 7; k < KB; k++){ const fk = k * sr / N2; if (fk >= 70 && fk <= 5000) pcOf[k] = ((Math.round(12 * Math.log2(fk / 440)) + 69) % 12 + 12) % 12; }
+  const chroma = new Float32Array(fr2 * 12);
+  for (let f = 0; f < fr2; f++){ const o = f * hop2;
+    for (let i = 0; i < N2; i++){ re2[i] = mono[o + i] * win2[i]; im2[i] = 0; }
+    fft(re2, im2); let tot = 0, cs = 0, cw = 0;
+    for (let k = 1; k < KB; k++){ const m = Math.sqrt(Math.hypot(re2[k], im2[k])), sus = Math.min(m, old[k]) * wgt[k]; old[k] = m; cur[k] = sus; if (k >= 16) tot += sus; if (k >= 19 && k < 372){ cs += sus * lg[k]; cw += sus; } }
+    melB[f] = cw > 0 ? cs / cw : 0;
+    for (let k = 7; k < KB; k++) if (pcOf[k] >= 0) chroma[f * 12 + pcOf[k]] += cur[k];
+    if (!doMel) continue;
+    let best = 0, bc = 0;
+    for (let c = 0; c < cands.length; c++){ const b = cands[c]; let sal = 0; for (let h = 0; h < b.length; h++) sal += hw[h] * Math.max(cur[b[h]], cur[b[h] - 1], cur[b[h] + 1] || 0); sal -= 0.6 * cur[b.sub];   // a strong sound an octave below means this is an overtone, not the note
+      if (sal > best){ best = sal; bc = c; } }
+    melF[f] = bc; melS[f] = best; melC[f] = best / (1e-6 + tot); }
+  const pitch = [], mconf = [], bright = []; let lastP = 36, lastB = 9;
+  for (let x = phase; x < frames; x += P) for (let q = 0; q < 4; q++){
+    const a = Math.round((x + q * P / 4) / fps * fps2), b = Math.round((x + (q + 1) * P / 4) / fps * fps2); let ws = 0, wp = 0, cc = 0, bb = 0, c = 0;
+    for (let f = Math.max(0, a); f < Math.min(fr2, Math.max(b, a + 1)); f++){ ws += melS[f]; wp += melS[f] * melF[f]; cc += melC[f]; bb += melB[f]; c++; }
+    if (ws > 0) lastP = wp / ws; if (c && bb > 0) lastB = bb / c; pitch.push(lastP); bright.push(lastB); mconf.push(c ? cc / c : 0); }
+  const sections = findSections({ beats, on, rawE, frames, fps, fr2, fps2, chroma, bandE, env, phase, P });
+  return { bpm, beats, energy, on, off, fine, dens, bass, pitch, bright, mconf, events, duration, offset: beats[0] || 0, sections };
+}
+
+/* ---------- sections: where the verses, choruses and breakdowns are ----------
+   1. bars: four beats each, with bar one placed where the harmony tends to change and hits are strongest
+   2. every bar gets a fingerprint: which notes are sounding (chroma), how loud it is, and how much low, mid and high there is
+   3. a boundary is where the 4 bars before look clearly different from the 4 bars after (and sections are at least 4 bars)
+   4. each section gets an intensity: loudness, low end, highs and how busy it is, ranked against the rest of the song
+   5. choruses are the high-intensity group (the split that best separates loud sections from quiet ones), plus any section
+      that sounds like a chorus (same notes) and is nearly as intense, which catches a second chorus that follows a loud build
+   Returns [{ b0, b1 (beat numbers), inten 0..1, chorus }] */
+function findSections(A){
+  const { beats, on, rawE, frames, fps, fr2, fps2, chroma, bandE, env, phase, P } = A, nb = beats.length;
+  if (nb < 64 || !fr2) return null;
+  // per-beat features
+  const bf = []; for (let k = 0; k < nb; k++){
+    const x0 = phase + k * P, x1 = x0 + P, a = Math.max(0, Math.round(x0)), b = Math.min(frames, Math.round(x1));
+    const c = new Float32Array(12), a2 = Math.max(0, Math.round(x0 / fps * fps2)), b2 = Math.min(fr2, Math.max(a2 + 1, Math.round(x1 / fps * fps2)));
+    for (let f = a2; f < b2; f++) for (let j = 0; j < 12; j++) c[j] += chroma[f * 12 + j];
+    let lo = 0, mi = 0, hi = 0, dn = 0, cnt = 0; for (let f = a; f < b; f++){ lo += bandE[0][f]; mi += bandE[1][f]; hi += bandE[2][f]; dn += env[f]; cnt++; } cnt = cnt || 1;
+    bf.push({ c, L: rawE[k], lo: lo / cnt, mi: mi / cnt, hi: hi / cnt, dn: dn / cnt });
+  }
+  const unit = c => { let m = 0; for (const v of c) m += v * v; m = Math.sqrt(m) || 1; return c.map(v => v / m); };
+  const cosv = (a, b) => { let d = 0; for (let j = 0; j < 12; j++) d += a[j] * b[j]; return d; };
+  // where bar one sits: hits plus harmony changes on the beat
+  const cn = bf.map((x, k) => k ? 1 - cosv(unit(x.c), unit(bf[k - 1].c)) : 0); let bp = 0, bs = -1;
+  for (let p = 0; p < 4; p++){ let sc = 0; for (let k = p; k < nb; k += 4) sc += Math.min(1.5, on[k]) + 2 * cn[k]; if (sc > bs){ bs = sc; bp = p; } }
+  // per-bar fingerprints, with loudness and bands scaled against the song
+  const bars = []; for (let k = bp; k + 4 <= nb; k += 4){ const c = new Float32Array(12); let L = 0, lo = 0, mi = 0, hi = 0, dn = 0;
+    for (let j = k; j < k + 4; j++){ const x = bf[j]; for (let q = 0; q < 12; q++) c[q] += x.c[q]; L += x.L; lo += x.lo; mi += x.mi; hi += x.hi; dn += x.dn; }
+    bars.push({ beat: k, c: unit(c), L: L / 4, lo: lo / 4, mi: mi / 4, hi: hi / 4, dn: dn / 4 }); }
+  const NB = bars.length; if (NB < 16) return null;
+  // notes relative to the whole song: take away the song's average chroma so the key it is in does not make every bar look alike
+  const mc = new Float32Array(12); for (const x of bars) for (let q = 0; q < 12; q++) mc[q] += x.c[q] / NB;
+  for (const x of bars) x.cc = unit(x.c.map((v, q) => v - mc[q]));
+  const keys = ['L', 'lo', 'mi', 'hi', 'dn'], z = {};
+  for (const key of keys){ const v = bars.map(b => b[key]), m = v.reduce((a, b) => a + b, 0) / NB, sd = Math.sqrt(v.reduce((a, b) => a + (b - m) * (b - m), 0) / NB) || 1; z[key] = v.map(x => (x - m) / sd); }
+  const rk = {}; for (const key of ['L', 'lo', 'hi', 'dn']) rk[key] = rankOf(bars.map(b => b[key]));
+  const medL = percentile(bars.map(b => b.L), 0.5), loL = percentile(bars.map(b => b.L), 0.05);
+  // how alike two bars are: same notes and same sound
+  const sim = (i, j) => { let d = 0; for (const key of keys) d += Math.abs(z[key][i] - z[key][j]); return 0.65 * cosv(bars[i].cc, bars[j].cc) + 0.35 * Math.max(0, 1 - d / keys.length / 1.5); };
+  // repetition: how often this 4-bar stretch comes back later or earlier in the song (choruses repeat the most)
+  const rep = new Float32Array(NB);
+  for (let i = 0; i + 4 <= NB; i++){ let hits = 0;
+    for (let j = 0; j + 4 <= NB; j++){ if (Math.abs(i - j) < 8) continue; let m = 0; for (let q = 0; q < 4; q++) m += sim(i + q, j + q); if (m / 4 > 0.62) hits++; }
+    for (let q = 0; q < 4; q++) rep[i + q] = Math.max(rep[i + q], hits); }
+  const rr = rankOf(Array.from(rep));
+  // novelty at each bar line: how different the 4 bars after are from the 4 bars before. A near-silent bar (a drop-out
+  // before a chorus) counts as a strong boundary right after it
+  const W = 4, nov = new Float32Array(NB);
+  for (let b = 2; b <= NB - 2; b++){
+    const w = Math.min(W, b, NB - b); let s = 0, c = 0;
+    for (let i = b - w; i < b; i++) for (let j = b; j < b + w; j++){ s += sim(i, j); c++; }
+    let within = 0, cw = 0; for (let i = b - w; i < b; i++) for (let j = i + 1; j < b; j++){ within += sim(i, j); cw++; } for (let i = b; i < b + w; i++) for (let j = i + 1; j < b + w; j++){ within += sim(i, j); cw++; }
+    nov[b] = (cw ? within / cw : 1) - s / c;
+    if (bars[b - 1].L < loL + 0.35 * (medL - loL) && bars[b].L > loL + 0.6 * (medL - loL)) nov[b] += 0.5;
+  }
+  const nm = nov.reduce((a, b) => a + b, 0) / NB, nsd = Math.sqrt(nov.reduce((a, b) => a + (b - nm) * (b - nm), 0) / NB);
+  let cuts = [];
+  for (let b = 2; b <= NB - 2; b++){ let mx = true; for (let d = -2; d <= 2; d++) if (d && nov[b + d] > nov[b]) mx = false; if (mx && nov[b] > nm + 0.2 * nsd) cuts.push(b); }
+  cuts.sort((a, b) => nov[b] - nov[a]); const kept = [];   // strongest first, at least 4 bars apart
+  for (const b of cuts) if (kept.every(k => Math.abs(k - b) >= 4)) kept.push(b);
+  kept.sort((a, b) => a - b); let edges = [0, ...kept, NB];
+  // songs are built in 8- and 16-bar blocks: split any section longer than 12 bars where it changes most
+  for (let guard = 0; guard < 20; guard++){
+    let changed = false; const out = [edges[0]];
+    for (let i = 1; i < edges.length; i++){ const a = edges[i - 1], b = edges[i];
+      if (b - a > 12){ let bb = -1, bv = -1e9; for (let c = a + 4; c <= b - 4; c++) if (nov[c] > bv){ bv = nov[c]; bb = c; } if (bb > 0){ out.push(bb); changed = true; } }
+      out.push(b); }
+    edges = out; if (!changed) break; }
+  // each section: intensity (loudness, low end, highs, busy-ness) and how much it repeats; a chorus scores high on both
+  const secs = [];
+  for (let i = 0; i + 1 < edges.length; i++){ const a = edges[i], b = edges[i + 1]; let I = 0, Rp = 0;
+    for (let j = a; j < b; j++){ I += 0.35 * rk.L[j] + 0.25 * rk.lo[j] + 0.2 * rk.hi[j] + 0.2 * rk.dn[j]; Rp += rr[j]; }
+    I /= b - a; Rp /= b - a; secs.push({ a, b, inten: I, rep: Rp, score: 0.6 * I + 0.4 * Rp, chorus: false }); }
+  // the split between ordinary and chorus-like sections that best separates them (weighted by length)
+  let thr = 0.6, bestV = -1;
+  for (let t = 0.25; t <= 0.9; t += 0.01){ let n0 = 0, n1 = 0, s0 = 0, s1 = 0; for (const x of secs){ const w = x.b - x.a; if (x.score >= t){ n1 += w; s1 += w * x.score; } else { n0 += w; s0 += w * x.score; } }
+    if (!n0 || !n1) continue; const v = n0 * n1 / (NB * NB) * Math.pow(s1 / n1 - s0 / n0, 2); if (v > bestV){ bestV = v; thr = t; } }
+  for (const x of secs) x.chorus = x.score >= thr && x.b - x.a >= 4 && x.inten >= 0.4;
+  // a section that comes in right after a drop-out (a near-silent bar) and is fairly intense is a chorus: songs often cut out
+  // for a moment just before the chorus lands
+  const quiet = i => i >= 0 && bars[i].L < loL + 0.35 * (medL - loL);
+  for (const x of secs) if (x.b - x.a >= 4 && (quiet(x.a) || quiet(x.a - 1) || quiet(x.a - 2)) && (x.chorus || x.inten >= 0.42)){ x.chorus = true; x.fresh = true; }
+  // the chorus starts earlier when the section just before it is already at chorus intensity (the drop lands there)
+  for (let i = secs.length - 1; i > 0; i--) if (secs[i].chorus && !secs[i - 1].chorus && secs[i - 1].inten >= secs[i].inten - 0.05 && secs[i - 1].inten >= 0.45) secs[i - 1].chorus = true;
+  // a section that opens on the drop-out bar itself really starts when the music comes back in
+  for (const x of secs) if (quiet(x.a) && x.a + 1 < x.b && !quiet(x.a + 1)) x.a0 = x.a + 1;
+  // where each chorus starts: after something that is not a chorus, or as the music comes back after a drop-out
+  // Two starts less than 12 bars apart are one chorus: keep the one where the music re-enters after a drop-out (that is
+  // where it lands), otherwise the first
+  const out = secs.map(x => ({ b0: bars[x.a0 || x.a].beat, b1: x.b < NB ? bars[x.b].beat : nb, inten: x.inten, rep: x.rep, score: x.score, chorus: x.chorus, fresh: !!x.fresh, start: false }));
+  let last = null;
+  out.forEach((x, i) => {
+    if (!x.chorus || !(i === 0 || !out[i - 1].chorus || x.fresh)) return;
+    if (last && x.b0 - last.b0 < 48){ if (x.fresh && !last.fresh){ last.start = false; x.start = true; last = x; } return; }
+    x.start = true; last = x;
+  });
+  return out;
+}
+/* ---------- game state ---------- */
+const S = { mode: 'menu', track: CONFIG.tracks[1], path: null };
+let difficulty = 'medium';   // applies to your own song
+function resetRun(track){
+  const song = !!track.song, course = buildCourse(track);
+  Sound.stopSong();
+  Object.assign(S, {
+    mode: 'run', paused: false, resumeAt: 0, track, people: course.people, friendlyTotal: course.friendlyTotal,
+    song, path: course.path, notes: course.notes, courseMeters: course.path.total, drops: course.drops, dropI: 0, vibe: track.energy,
+    dist: 0, time: 0, stumble: 0,
+    lane: 1, x: 0, tx: 0, score: 0, streak: 0, bestStreak: 0, highFives: 0, bumps: 0, cleanLanes: 0,
+    air: 0, airDur: 0, airH: 0, stacks: 0, field: 0, fieldDur: 0, waveR: 0, wave: null, flung: [], repelled: 0, powers: 0,
+    meter: [[], [], []], popups: [], shake: 0, beatPulse: 0, nextBeat: song ? track.song.analysis.offset : 0, beatCount: 0, flash: [0, 0, 0], runPhase: 0,
+  });
+  if (song) Sound.playSong(track.song.buffer, track.song.analysis.duration); else popup('DROP!', 1, '#ff7a1a', 1.6, 1.4);
+}
+
+function popup(text, lane, color, size, life){ S.popups.push({ text, x: laneX(lane === undefined ? S.lane : lane), color, size: size || 1, t: 0, life: life || 0.9 }); }
+let ctrl = 'keys', mouseX = 0;   // last input used wins: 'keys' snaps lane to lane, 'mouse' follows the pointer
+function move(dir){ if (S.mode !== 'run' || S.paused) return; ctrl = 'keys'; S.lane = clamp(S.lane + dir, 0, 2); }
+
+function onHighFive(p){
+  S.highFives++; S.streak++; S.bestStreak = Math.max(S.bestStreak, S.streak);
+  const mult = 1 + Math.floor(S.streak / 8);
+  S.score += CONFIG.highFivePoints * mult;
+  p.gone = true;
+  popup(S.streak > 0 && S.streak % 8 === 0 ? 'x' + (mult) + ' STREAK' : 'HIGH FIVE!', p.lane, '#4db2ff');
+  // trays: a blue fills the tray of the lane you caught it in. A tray full of blue stays full (it is charge for the next
+  // power-up); more blues there score overflow points instead of starting it over
+  const col = S.meter[p.lane], cap = CONFIG.meterCap, isFull = c => c.length === cap && c.every(s => s.type === 'b');
+  if (isFull(col)){ S.score += CONFIG.power.overflowPoints; }
+  else {
+    if (col.length < cap) col.push({ type: 'b' });
+    else { const i = col.findIndex(s => s.type === 'r'); if (i >= 0) col.splice(i, 1, { type: 'b' }); }   // full of mixed bars: a blue replaces a red
+    if (isFull(col)){
+      S.cleanLanes++; S.score += CONFIG.cleanLanePoints; S.flash[p.lane] = 1;
+      const all = S.meter.every(isFull);
+      popup(all ? 'FULL CHARGE!' : 'TRAY FULL!', p.lane, '#ff7a1a', all ? 1.7 : 1.4, 1.3); Sound.clean();
+    }
+  }
+  Sound.five(S.streak);
+}
+// picked up a power-up: the blue bars in the collector are the fuel. More stacks = longer, higher jump and a bigger shockwave
+function onPower(p){
+  const C = CONFIG.power, lim = (a, n) => Math.min(a[2], a[0] + a[1] * n);
+  const stacks = S.meter.reduce((n, col) => n + col.filter(c => c.type === 'b').length, 0), full = stacks >= 3 * CONFIG.meterCap;
+  if (C.spend) S.meter = S.meter.map(col => col.filter(c => c.type !== 'b'));
+  S.powers++; S.stacks = stacks; S.air = 0.0001; S.airDur = lim(C.air, stacks); S.airH = lim(C.height, stacks);
+  S.waveR = lim(C.wave, stacks); S.fieldNext = lim(C.field, stacks);
+  if (full && C.fullCharge && p.until) S.fieldNext = Math.max(S.fieldNext, p.until - S.time - S.airDur);   // full charge: the field lasts the whole chorus
+  popup(full ? 'FULL CHARGE BOOST!' : 'SNDR BOOST x' + stacks, p.lane, '#ff7a1a', full ? 1.7 : 1.5, 1.3); Sound.clean();
+}
+// knocked away by the shockwave: no collision, flies off to the side and fades
+function fling(p){
+  p.done = true; p.fly = 0; p.flyDir = p.lane === 1 ? (Math.random() < 0.5 ? -1 : 1) : p.lane - 1;
+  S.flung.push(p); S.repelled++; S.score += CONFIG.power.points;
+}
+function land(){
+  S.air = 0; S.shake = 0.9; S.field = S.fieldDur = S.fieldNext; S.wave = { t: 0, d: S.dist, R: S.waveR };
+  for (const p of S.people){ if (p.z - S.dist > S.waveR) break; if (p.type === 'rude' && !p.done && p.z > S.dist - 1) fling(p); }
+  popup('SHOCKWAVE!', S.lane, '#ffffff', 1.6, 1.1); Sound.bump(); Sound.clean();
+}
+function onBump(p){
+  if (PLUR.soften(p)) return;
+  S.bumps++; S.streak = 0; S.stumble = CONFIG.stumbleTime; S.shake = 1;
+  const col = S.meter[p.lane], full = col.length === CONFIG.meterCap && col.every(s => s.type === 'b');
+  if (full){ S.meter[p.lane] = [{ type: 'r', left: CONFIG.blockerDecay }]; popup('CHARGE LOST!', p.lane, '#ff4d5e', 1.4, 1.1); Sound.bump(); return; }   // a full tray is knocked back to zero
+  if (col.length >= CONFIG.meterCap) col.shift();
+  col.push({ type: 'r', left: CONFIG.blockerDecay });
+  popup('WATCH IT!', p.lane, '#ff4d5e', 1.2); Sound.bump();
+}
+
+function update(dt){
+  checkResume();
+  if (S.mode !== 'run' || S.paused) return;
+  // with your own song, the audio clock is the game clock, so the crowd stays locked to the music
+  if (S.song){ const now = Sound.songTime(); dt = clamp(now - S.time, 0, 0.1); S.time = now; } else S.time += dt;
+  // beat clock (drives pulse + synth)
+  const beat = 60 / S.track.bpm;
+  while (S.time >= S.nextBeat){ S.beatPulse = 1; if (!S.song) Sound.beat(S.beatCount); S.vibe = S.path.energyAtBeat(S.beatCount); S.beatCount++; S.nextBeat += beat; }
+  while (S.dropI < S.drops.length && S.drops[S.dropI] - S.dist < 1.5){ S.dropI++; popup(S.song ? 'CHORUS!' : 'DROP!', 1, '#ff7a1a', 1.7, 1.4); S.shake = 0.5; }
+  S.beatPulse = Math.max(0, S.beatPulse - dt * 4);
+  // speed and stumble
+  S.stumble = Math.max(0, S.stumble - dt);
+  const k = S.stumble / CONFIG.stumbleTime;
+  // a stumble drops you behind the beat; you then sprint to get back in step with it
+  const ideal = S.path.distAt(S.time), pace = S.path.speedAt(S.time);
+  const speed = S.stumble > 0 ? pace * (1 - (1 - CONFIG.stumbleSpeed) * k * k) : pace * CONFIG.catchUp;
+  S.dist = Math.max(S.dist, Math.min(S.dist + speed * dt, ideal)); S.runPhase += speed * dt * 1.9;
+  if (ctrl === 'mouse'){ S.tx = mouseX; S.x += (S.tx - S.x) * Math.min(1, dt * CONFIG.mouseFollowRate); S.lane = clamp(Math.round(S.x / CONFIG.laneWidth) + 1, 0, 2); }
+  else { S.tx = laneX(S.lane); S.x += (S.tx - S.x) * Math.min(1, dt * CONFIG.laneSwitchRate); }
+  S.shake = Math.max(0, S.shake - dt * 3);
+  // collisions. Red: resolved once, the moment they reach the runner. Blue: caught if you are in their lane at any point
+  // while passing through their pickup zone (zA..zB), missed once you are past the end of it
+  const myLane = clamp(Math.round(S.x / CONFIG.laneWidth) + 1, 0, 2);
+  for (const p of S.people){
+    if (p.done) continue; if (p.z - S.dist > 15) break;
+    if (S.dist < p.zA) continue;
+    if (p.type === 'rude'){
+      p.done = true; if (p.lane === myLane && S.air <= 0) onBump(p);   // in the air, reds pass underneath
+    }
+    else if (p.type === 'power'){ if (p.lane === myLane){ p.done = p.gone = true; onPower(p); } else if (S.dist > p.zB) p.done = true; }
+    else if (p.lane === myLane){ p.done = true; onHighFive(p); }
+    else if (S.dist > p.zB) p.done = true;
+  }
+  // the jump, the landing, and the shockwave
+  if (S.air > 0){ S.air += dt; if (S.air >= S.airDur) land(); }
+  if (S.field > 0){ S.field -= dt; if (S.field <= 0){ S.field = 0; S.meter = [[], [], []]; popup('CHARGE SPENT', 1, '#cfc7e6', 1.1, 1); } }   // ability over: all trays empty
+  if (S.field > 0) for (const p of S.people){   // the force field: any red coming within reach, in any lane, is pushed away
+    if (p.z - S.dist > CONFIG.power.fieldReach) break;
+    if (p.type === 'rude' && !p.done && p.z > S.dist - 1) fling(p);
+  }
+  if (S.wave){ S.wave.t += dt; if (S.wave.t > 0.7) S.wave = null; }
+  for (const p of S.flung) p.fly += dt;
+  S.flung = S.flung.filter(p => { if (p.fly >= 0.9){ p.gone = true; return false; } return true; });
+  // meter: blockers decay on their own (Flow 2.4)
+  for (let l = 0; l < 3; l++){
+    for (const s of S.meter[l]) if (s.type === 'r') s.left -= dt;
+    S.meter[l] = S.meter[l].filter(s => s.type === 'b' || s.left > 0);
+    S.flash[l] = Math.max(0, S.flash[l] - dt * 2);
+  }
+  for (const q of S.popups) q.t += dt;
+  S.popups = S.popups.filter(q => q.t < q.life);
+  if (S.dist >= S.courseMeters || (S.song && Sound.songEnded())) finish();
+}
+
+function finish(){
+  S.mode = 'found'; Sound.stopSong(1.2); Sound.found();
+  document.getElementById('endEyebrow').textContent = 'Set complete' + (S.song ? ' · ' + CONFIG.difficulty[difficulty].label : '');
+  const fmt = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0') + '.' + Math.floor(t * 10 % 10);
+  const pct = S.friendlyTotal ? Math.round(100 * S.highFives / S.friendlyTotal) : 0;
+  document.getElementById('stats').innerHTML = [
+    [S.song ? 'Set length' : 'Time to totem', fmt(S.time)], ['Score', S.score.toLocaleString()],
+    ['High fives', S.highFives + ' / ' + S.friendlyTotal], ['Bumps', S.bumps],
+    ['Trays filled', S.cleanLanes], ['Best streak', S.bestStreak], ['Boosts', S.powers], ['Reds knocked away', S.repelled],
+  ].map(a => '<div class="stat"><span>' + a[0] + '</span><b>' + a[1] + '</b></div>').join('');
+  const medals = [
+    ['No bumps', S.bumps === 0], ['Clean lane', S.cleanLanes > 0],
+    ['Crowd favourite', pct >= 85], ['In the pocket', S.bestStreak >= 20],
+  ];
+  document.getElementById('medals').innerHTML = medals.map(m => '<span class="medal' + (m[1] ? ' on' : '') + '">' + m[0] + '</span>').join('');
+  setTimeout(() => { document.getElementById('end').hidden = false; }, 900);
+}
+
+/* ---------- sound: tiny synth beat, placeholder for real tracks ---------- */
+const Sound = (() => {
+  let ac = null, out = null, master = null, songGain = null, src = null, songT0 = 0, songDur = 0, muted = false, noise = null, songBuf = null, pausedAt = null;
+  function init(){
+    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ac.destination);
+      out = ac.createGain(); out.gain.value = 0.5; out.connect(master); songGain = ac.createGain(); songGain.connect(master);
+      noise = ac.createBuffer(1, ac.sampleRate * 0.2, ac.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { ac = null; }
+  }
+  function tone(type, f0, f1, dur, vol, when){
+    if (!ac) return; const t = ac.currentTime + (when || 0), o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function hat(when, vol){
+    if (!ac) return; const t = ac.currentTime + when, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = noise; f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t + 0.06);
+  }
+  const bassNotes = [55, 55, 65.4, 49];
+  return {
+    init,
+    // pause: stop the song and remember exactly where it was. resume: start it again from that point and move the song
+    // clock to match, so the game picks up on the same beat it left off on
+    pause(){ if (!ac || pausedAt !== null) return; pausedAt = src ? Math.max(0, ac.currentTime - songT0) : null; if (src){ try { src.stop(); } catch (e) {} src = null; } else pausedAt = -1; },
+    resume(){
+      if (!ac) return; if (ac.state === 'suspended') ac.resume();
+      if (pausedAt === null) return; const at = pausedAt; pausedAt = null; if (at < 0 || !songBuf) return;
+      src = ac.createBufferSource(); src.buffer = songBuf; src.connect(songGain);
+      songGain.gain.cancelScheduledValues(ac.currentTime); songGain.gain.setValueAtTime(0.9, ac.currentTime);
+      const t0 = ac.currentTime + 0.05; songT0 = t0 - at; src.start(t0, at, Math.max(0.01, songDur - at));
+    },
+    toggle(){ muted = !muted; if (master) master.gain.value = muted ? 0 : 1; return muted; },
+    ctx(){ init(); return ac; },
+    playSong(buffer, dur){ if (!ac) return; this.stopSong(); pausedAt = null; songBuf = buffer; src = ac.createBufferSource(); src.buffer = buffer; src.connect(songGain);
+      songGain.gain.cancelScheduledValues(ac.currentTime); songGain.gain.setValueAtTime(0.9, ac.currentTime); songT0 = ac.currentTime + 0.08; songDur = dur; src.start(songT0, 0, dur); },
+    stopSong(fade){ pausedAt = null; if (!src) return; const s = src; src = null; try { if (fade){ songGain.gain.setValueAtTime(0.9, ac.currentTime); songGain.gain.linearRampToValueAtTime(0, ac.currentTime + fade); s.stop(ac.currentTime + fade + 0.05); } else s.stop(); } catch (e) {} },
+    songTime(){ return !ac ? 0 : pausedAt !== null && pausedAt >= 0 ? pausedAt : Math.max(0, ac.currentTime - songT0); },
+    songEnded(){ return !ac || (pausedAt === null && ac.currentTime - songT0 >= songDur); },
+    beat(n){ if (!ac) return; const b = 60 / S.track.bpm; tone('sine', 150, 42, 0.22, 0.9); hat(b / 2, 0.25);
+      if (S.notes) for (const i of [0, 1]){ const m = S.notes[2 * n + i]; if (m !== undefined && m !== S.notes[2 * n + i - 1]){ const f = 440 * Math.pow(2, (m - 69) / 12); tone('triangle', f, f, b * 0.48, 0.16, i * b / 2); } }
+      tone('sawtooth', bassNotes[Math.floor(n / 4) % 4] * 2, bassNotes[Math.floor(n / 4) % 4] * 2, 0.16, 0.12, b / 2);
+      if (S.track.energy > 0.5) hat(b / 4, 0.1), hat(3 * b / 4, 0.1); },
+    five(streak){ const f = 520 * Math.pow(1.0595, [0, 4, 7, 12][streak % 4]); tone('triangle', f, f, 0.12, 0.3); },
+    bump(){ tone('square', 110, 50, 0.2, 0.3); },
+    clean(){ [0, 0.08, 0.16].forEach((w, i) => tone('triangle', 660 * (1 + i * 0.25), 660 * (1 + i * 0.25), 0.2, 0.3, w)); },
+    found(){ [0, 0.12, 0.24, 0.4].forEach((w, i) => tone('triangle', [523, 659, 784, 1047][i], [523, 659, 784, 1047][i], 0.3, 0.3, w)); },
+  };
+})();
+
+/* ---------- rendering: real 3D (Three.js) ----------
+   Three canvases, back to front:
+     bg  2D  sky, stage glow, light beams, and the ground colour at the horizon
+     gl  3D  festival ground, track, crowd, runner, totem (Three.js, loaded from a CDN)
+     c   2D  HUD and call-outs on top; it also takes the mouse and touch input
+   The camera is the one the 2D version faked: level, a set height above the
+   runner and a set distance behind, with the horizon high on screen, so the
+   look-down angle is the same on every screen shape.
+   World axes: x = right, y = up, z = minus the distance along the course.
+   Everyone is placeholder geometry (capsules and spheres) until real models exist. */
+const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const bgc = document.getElementById('bg'), bg = bgc.getContext('2d'), glc = document.getElementById('gl');
+let W = 0, H = 0, cx = 0, hor = 0, playerY = 0, s0 = 0, camPx = 0, camH = 7.5, CAM_BACK = 4.5, camX = 0;
+const LENS = { up: 0, back: 0, pitch: 0 };   // the 3D camera: metres above and behind the runner, and how far it is aimed down
+const FAR = 62;
+let THREE = null, R = null, glFailed = false, zoomNow = 1;
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? 1.5 : 2);   // phones: a little lower, to stay smooth
+  W = window.innerWidth; H = window.innerHeight;
+  for (const [c, x] of [[cv, g], [bgc, bg]]){ c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  cx = W / 2; playerY = H * 0.78;
+  s0 = Math.min(H * CONFIG.trackWidth, W * 0.9) / (3 * CONFIG.laneWidth);   // pixels per metre at the runner
+  camPx = Math.min(H * 0.6, s0 * 7.5); hor = playerY - camPx;                // keep some sky; on tall screens the camera tops out at 7.5 m up
+  CAM_BACK = camPx / s0 / CONFIG.cameraTilt; camH = camPx / s0;            // distance behind and height, so the look-down angle is the same everywhere
+  if (R) sizeGL(dpr);
+}
+function sizeGL(dpr){
+  // Same view as before: the runner is seen from A degrees above, at s0 pixels per metre, with the horizon at y = hor.
+  // The camera is aimed down by part of A, which keeps the lens narrower than a level camera would need
+  const A = Math.atan2(camH, CAM_BACK), p = A * CONFIG.cameraPitch, ca = Math.cos(A - p);
+  const D = camPx / (s0 * ca * (Math.tan(p) + Math.tan(A - p)));   // distance from camera to runner
+  const f = s0 * D * ca, yc = hor + f * Math.tan(p);               // focal length in pixels; where the lens centre lands on screen
+  LENS.up = D * Math.sin(A); LENS.back = D * Math.cos(A); LENS.pitch = p;
+  // where the collector grid can sit: from just behind the runner back to the bottom edge of the screen, kept (mostly) inside the screen's width
+  const xBottom = LENS.up / Math.tan(p + Math.atan((H * 0.985 - yc) / f)), xFit = ((2 * CONFIG.laneWidth + 0.5) * f / W - LENS.up * Math.sin(p)) / Math.cos(p);   // on narrow screens the outer columns may run a little off the sides
+  LENS.gridFar = -0.3; LENS.gridNear = Math.min(-0.55, Math.max(xBottom, xFit) - LENS.back);
+  const FH = 2 * Math.max(H - yc, yc + 1), cam = R.camera;
+  R.renderer.setPixelRatio(dpr); R.renderer.setSize(W, H, false);
+  cam.fov = 2 * Math.atan(FH / 2 / f) * 180 / Math.PI; cam.aspect = W / FH;
+  cam.setViewOffset(W, FH, 0, FH / 2 - yc, W, H); cam.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize); resize();
+function rr(x, y, w, h, r){ g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+// the track under a distance, carried on in a straight line before the start
+function pathAt(path, d){ if (d >= 0) return path.at(d); const q = path.at(0); return { u: 0, X: q.X + q.th * d, th: q.th, H: q.H + q.g * d, g: q.g }; }
+// world position of a point `lat` metres right of the track centre at distance d, `y` metres up
+function worldAt(path, d, lat, y, out){ const q = pathAt(path, d), n = 1 / Math.sqrt(1 + q.th * q.th); return out.set(q.X + lat * n, q.H + y, -d + lat * q.th * n); }
+
+/* ----- one-time scene setup ----- */
+function labelTexture(text, bgCol, fg, w, h){
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  if (bgCol){ x.fillStyle = bgCol; x.fillRect(0, 0, w, h); }
+  x.fillStyle = fg; x.font = '900 ' + Math.round(h * 0.62) + 'px Helvetica, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + h * 0.04);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function initGL(){
+  const T = THREE;
+  let renderer;
+  try { renderer = new T.WebGLRenderer({ canvas: glc, antialias: true, alpha: true }); } catch (e){ glFailed = true; return; }
+  renderer.setClearColor(0x000000, 0);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, 0.3, 200);
+  scene.fog = new T.Fog(0x22103f, 45, 68);
+  scene.add(new T.HemisphereLight(0x9d8cff, 0x1a0d33, 1.6));
+  const sun = new T.DirectionalLight(0xffc49a, 1.4); sun.position.set(0.3, 1, -1.2); scene.add(sun);   // warm light from the stage ahead
+  const geo = {
+    body: new T.CapsuleGeometry(0.24, 0.62, 4, 10), head: new T.SphereGeometry(0.16, 14, 10), limb: new T.CapsuleGeometry(0.075, 0.42, 3, 8),
+    leg: new T.CapsuleGeometry(0.09, 0.42, 3, 8), hand: new T.SphereGeometry(0.075, 8, 6), shadow: new T.CircleGeometry(0.42, 18),
+    torso: new T.CapsuleGeometry(0.25, 0.42, 4, 10), runLeg: new T.CapsuleGeometry(0.085, 0.5, 3, 8), shoe: new T.BoxGeometry(0.19, 0.13, 0.34),
+    cap: new T.SphereGeometry(0.178, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), side: new T.CapsuleGeometry(0.27, 0.8, 3, 8), sideHead: new T.SphereGeometry(0.17, 8, 6),
+  };
+  const shadowMat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
+  R = { renderer, scene, camera, geo, shadowMat, path: null, world: null, pool: [], v: new T.Vector3(), v2: new T.Vector3() };
+
+  // crowd on the track: a pool of people reused for whoever is in view
+  for (let i = 0; i < 140; i++){
+    const mat = new T.MeshLambertMaterial({ color: 0x4db2ff, transparent: true }), hand = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true });
+    const grp = new T.Group(), body = new T.Mesh(geo.body, mat), head = new T.Mesh(geo.head, mat);
+    body.position.y = 0.98; head.position.y = 1.66; grp.add(body, head);
+    for (const sx of [-1, 1]){ const leg = new T.Mesh(geo.leg, mat); leg.position.set(0.11 * sx, 0.3, 0); grp.add(leg); }
+    const arms = [-1, 1].map(sx => { const piv = new T.Group(), arm = new T.Mesh(geo.limb, mat); piv.position.set(0.27 * sx, 1.36, 0); arm.position.y = 0.25; piv.add(arm); grp.add(piv); return piv; });
+    const palm = new T.Mesh(geo.hand, hand); palm.position.y = 0.52; arms[1].add(palm);
+    const sh = new T.Mesh(geo.shadow, shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; grp.add(sh);
+    grp.visible = false; scene.add(grp);
+    R.pool.push({ grp, body, mat, hand, arms, palm });
+  }
+
+  // the runner, seen from behind; the SNDR shoes are the only orange on the track
+  const white = new T.MeshLambertMaterial({ color: 0xf4efe6, emissive: 0x6e6878 }), dark = new T.MeshLambertMaterial({ color: 0x2a2350 });
+  const shoeMat = new T.MeshLambertMaterial({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 0.55 }), sole = new T.MeshBasicMaterial({ color: 0xffffff });
+  const runner = new T.Group(), body = new T.Group(); runner.add(body); runner.rotation.order = 'YXZ';
+  const torso = new T.Mesh(geo.torso, white); torso.position.y = 1.22; body.add(torso);
+  const head = new T.Mesh(geo.head, white); head.scale.setScalar(1.06); head.position.y = 1.76; body.add(head);
+  const cap = new T.Mesh(geo.cap, dark); cap.position.y = 1.78; cap.rotation.x = 0.25; body.add(cap);
+  const logo = new T.Mesh(new T.PlaneGeometry(0.4, 0.15), new T.MeshBasicMaterial({ map: labelTexture('SNDR', null, '#ff7a1a', 256, 96), transparent: true }));
+  logo.position.set(0, 1.32, 0.3); logo.rotation.x = -0.75; body.add(logo);   // tipped up so it reads from the camera above
+  const legs = [-1, 1].map(sx => { const piv = new T.Group(), leg = new T.Mesh(geo.runLeg, white), shoe = new T.Mesh(geo.shoe, shoeMat), so = new T.Mesh(new T.BoxGeometry(0.2, 0.035, 0.35), sole);
+    piv.position.set(0.12 * sx, 0.9, 0); leg.position.y = -0.38; shoe.position.set(0, -0.8, -0.05); so.position.set(0, -0.865, -0.05); piv.add(leg, shoe, so); body.add(piv); return piv; });
+  const runArms = [-1, 1].map(sx => { const piv = new T.Group(), arm = new T.Mesh(geo.limb, white); piv.position.set(0.31 * sx, 1.5, 0); arm.position.y = -0.26; piv.add(arm); piv.rotation.z = 0.12 * sx; body.add(piv); return piv; });
+  const rsh = new T.Mesh(geo.shadow, shadowMat); rsh.rotation.x = -Math.PI / 2; rsh.position.y = 0.02; rsh.scale.set(0.8, 0.6, 1); runner.add(rsh);
+  scene.add(runner); Object.assign(R, { runner, runBody: body, legs, runArms });
+
+  // the totem and the friend group waiting under it
+  const totem = new T.Group();
+  const pole = new T.Mesh(new T.CylinderGeometry(0.05, 0.05, 4.4, 8), new T.MeshLambertMaterial({ color: 0xc9b68f })); pole.position.y = 2.2; totem.add(pole);
+  const orange = new T.MeshBasicMaterial({ color: 0xff7a1a }), face = new T.MeshBasicMaterial({ map: labelTexture('SNDR', '#ff7a1a', '#1a0c00', 512, 256) });
+  const sign = new T.Mesh(new T.BoxGeometry(1.9, 0.95, 0.12), [orange, orange, orange, orange, face, face]); sign.position.y = 4.75; totem.add(sign);
+  const glow = new T.PointLight(0xff7a1a, 30, 14); glow.position.y = 4.4; totem.add(glow);
+  R.friends = [0xffd166, 0xc084fc, 0x5eead4, 0xfda4af].map((c, i) => { const m = new T.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.25 }), f = new T.Group();
+    const b = new T.Mesh(geo.body, m); b.position.y = 0.98; const h = new T.Mesh(geo.head, m); h.position.y = 1.66; const a = new T.Mesh(geo.limb, m); a.position.set(i % 2 ? 0.38 : -0.38, 1.62, 0); a.rotation.z = i % 2 ? -0.5 : 0.5;
+    f.add(b, h, a); f.position.x = (i - 1.5) * 0.75; totem.add(f); return f; });
+  totem.rotation.order = 'YXZ'; scene.add(totem); R.totem = totem;
+
+  // the rest of the festival: dark silhouettes either side of the track
+  const N = 520, sideMat = new T.MeshLambertMaterial({ color: 0xffffff });
+  R.sideBodies = new T.InstancedMesh(geo.side, sideMat, N); R.sideHeads = new T.InstancedMesh(geo.sideHead, sideMat, N);
+  const rs = rng(99), col = new T.Color(); R.side = [];
+  for (let i = 0; i < N; i++){ const sd = rs() < 0.5 ? -1 : 1; R.side.push({ lat: sd * (3.1 + Math.pow(rs(), 1.4) * 40), z0: rs() * 90, ph: rs() * 6.28, h: 0.9 + rs() * 0.2 });
+    col.setHex(rs() < 0.5 ? 0x231448 : 0x2e1a5c); R.sideBodies.setColorAt(i, col); R.sideHeads.setColorAt(i, col); }
+  R.sideBodies.frustumCulled = R.sideHeads.frustumCulled = false; scene.add(R.sideBodies, R.sideHeads);
+  R.dummy = new T.Object3D();
+  // the collector grid: three columns lying on the track behind the runner, one per lane. Bars stack from the camera end toward the runner
+  const QN = 3 + 3 * CONFIG.meterCap * 2, gpos = new Float32Array(QN * 12), gcol = new Float32Array(QN * 16), gidx = [];
+  for (let k = 0; k < QN; k++) gidx.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 1, 4 * k + 3, 4 * k + 2);
+  const gg = new T.BufferGeometry(); gg.setAttribute('position', new T.BufferAttribute(gpos, 3)); gg.setAttribute('color', new T.BufferAttribute(gcol, 4)); gg.setIndex(gidx);
+  const gm = new T.Mesh(gg, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, fog: false }));
+  gm.frustumCulled = false; gm.renderOrder = 2; scene.add(gm); R.grid = { mesh: gm, pos: gpos, col: gcol, n: 0 };
+  // power-ups: a spinning orange crystal with a light beam above it, so you can see it coming from far off
+  R.powers = [];
+  for (let i = 0; i < 6; i++){
+    const grp = new T.Group(), gem = new T.Mesh(new T.OctahedronGeometry(0.42, 0), new T.MeshLambertMaterial({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 0.7 }));
+    gem.position.y = 1.15; const core = new T.Mesh(new T.OctahedronGeometry(0.2, 0), new T.MeshBasicMaterial({ color: 0xffffff })); gem.add(core);
+    const beam = new T.Mesh(new T.CylinderGeometry(0.22, 0.22, 14, 12, 1, true), new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.22, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+    beam.position.y = 7; const sh = new T.Mesh(geo.shadow, shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02;
+    grp.add(gem, beam, sh); grp.visible = false; scene.add(grp); R.powers.push({ grp, gem });
+  }
+  // the landing shockwave: a flat ring that races out across the track
+  R.ring = new T.Mesh(new T.RingGeometry(0.86, 1, 72), new T.MeshBasicMaterial({ color: 0xffb070, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+  R.ring.rotation.x = -Math.PI / 2; R.ring.visible = false; scene.add(R.ring);
+  // the force field: a glowing dome over the runner that reaches across all three lanes and a little way ahead
+  const fm = new T.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.18, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending });
+  const dome = new T.Mesh(new T.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), fm);
+  const edge = new T.Mesh(new T.RingGeometry(0.94, 1, 72), new T.MeshBasicMaterial({ color: 0xffb070, transparent: true, opacity: 0.6, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+  edge.rotation.x = -Math.PI / 2; edge.position.y = 0.04;
+  R.field = new T.Group(); R.field.add(dome, edge); R.field.visible = false; scene.add(R.field); R.fieldMats = [fm, edge.material];
+  // pickup zones: thin white boxes on the track around each blue person still to catch (4 thin quads per box)
+  const ZN = 4 * 160, zpos = new Float32Array(ZN * 12), zcol = new Float32Array(ZN * 16), zidx = [];
+  for (let k = 0; k < ZN; k++) zidx.push(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 1, 4 * k + 3, 4 * k + 2);
+  const zg = new T.BufferGeometry(); zg.setAttribute('position', new T.BufferAttribute(zpos, 3)); zg.setAttribute('color', new T.BufferAttribute(zcol, 4)); zg.setIndex(zidx);
+  const zm = new T.Mesh(zg, new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide }));
+  zm.frustumCulled = false; zm.renderOrder = 1; scene.add(zm); R.zones = { mesh: zm, pos: zpos, col: zcol, n: 0, max: ZN };
+  R.zoom = 0.5;
+  resize();
+}
+import(THREE_URL).then(mod => { THREE = mod; initGL(); }).catch(() => { glFailed = true; });
+
+/* ----- the ground and track for one course (rebuilt when the course changes) ----- */
+function buildWorld(path){
+  const T = THREE, grp = new T.Group(), half = CONFIG.laneWidth * 1.5, d0 = -40, d1 = path.total + 70, v = R.v, col = new T.Color();
+  const ribbon = (G, ds, a, b, y, colorAt) => { const base = G.p.length / 3;
+    for (const d of ds) for (const lat of [a, b]){ worldAt(path, d, lat, y, v); G.p.push(v.x, v.y, v.z); if (colorAt){ colorAt(d, col); G.c.push(col.r, col.g, col.b); } }
+    for (let k = 0; k < ds.length - 1; k++){ const o = base + 2 * k; G.i.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); } };
+  const mesh = (G, mat) => { const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(G.p, 3)); if (G.c.length) geo.setAttribute('color', new T.Float32BufferAttribute(G.c, 3)); geo.setIndex(G.i); const m = new T.Mesh(geo, mat); m.frustumCulled = false; grp.add(m); return m; };
+  const range = step => { const a = []; for (let d = d0; d <= d1; d += step) a.push(d); return a; };
+  const along = range(1);
+  // festival ground, following the same hills and bends
+  const ground = { p: [], c: [], i: [] }; ribbon(ground, range(2), -60, 60, -0.06, null); mesh(ground, new T.MeshBasicMaterial({ color: 0x180c36, side: T.DoubleSide }));
+  // track surface: deep indigo when quiet, brighter violet when loud
+  const surf = { p: [], c: [], i: [] };
+  ribbon(surf, along, -half, half, 0, (d, c) => { const e = path.energyAtBeat(pathAt(path, d).u); c.setRGB((38 + 72 * e) / 255, (30 - 4 * e) / 255, (104 + 24 * e) / 255, T.SRGBColorSpace); });
+  mesh(surf, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
+  // lane lines and the orange edges (the edges pulse on the beat)
+  const lanes = { p: [], c: [], i: [] }; for (const x of [-0.5, 0.5]) ribbon(lanes, along, x * CONFIG.laneWidth - 0.025, x * CONFIG.laneWidth + 0.025, 0.012, null);
+  mesh(lanes, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false }));
+  const rails = { p: [], c: [], i: [] }; for (const x of [-half, half]) ribbon(rails, along, x - 0.07, x + 0.07, 0.02, null);
+  R.railMat = new T.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.6, side: T.DoubleSide }); mesh(rails, R.railMat);
+  // a line across the track on every beat, brighter every bar
+  const beats = { p: [], c: [], i: [] }, bars = { p: [], c: [], i: [] }; let prev = -1;
+  for (let k = 0; k < 20000; k++){ const d = path.distAtBeat(k); if (d > d1 || d <= prev) break; prev = d; ribbon(k % 4 ? beats : bars, [d - 0.04, d + 0.04], -half, half, 0.015, null); }
+  mesh(beats, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, side: T.DoubleSide, depthWrite: false }));
+  mesh(bars, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.26, side: T.DoubleSide, depthWrite: false }));
+  if (R.world){ R.scene.remove(R.world); R.world.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+  R.scene.add(grp); R.world = grp; R.path = path;
+  // stand the totem at the end, facing back down the track
+  const q = pathAt(path, path.total + 7); worldAt(path, path.total + 7, 0, 0, R.totem.position); R.totem.rotation.y = -Math.atan(q.th);
+}
+
+/* ----- per frame ----- */
+function quadOnTrack(G, path, d0, d1, a, b, y, r, gr, bl, al){
+  const k = G.n++, P = G.pos, C = G.col, v = R.v; let o = k * 12, c = k * 16;
+  for (const [d, lat] of [[d0, a], [d0, b], [d1, a], [d1, b]]){ worldAt(path, d, lat, y, v); P[o++] = v.x; P[o++] = v.y; P[o++] = v.z; C[c++] = r; C[c++] = gr; C[c++] = bl; C[c++] = al; }
+}
+function drawGrid(path, dist){
+  const G = R.grid, cap = CONFIG.meterCap, near = LENS.gridNear, depth = (LENS.gridFar - near) / cap, w = CONFIG.laneWidth * 0.46; G.n = 0;
+  const myLane = clamp(Math.round(S.x / CONFIG.laneWidth) + 1, 0, 2);
+  for (let l = 0; l < 3; l++){   // column backing: brighter under the runner's lane, orange flash on a clean lane
+    const full = S.meter[l].length === cap && S.meter[l].every(s => s.type === 'b'), fl = Math.max(S.flash[l], full ? 0.35 + 0.25 * S.beatPulse : 0), on = l === myLane;   // a full tray glows orange
+    quadOnTrack(G, path, dist + near - 0.04, dist + LENS.gridFar + 0.04, laneX(l) - w - 0.05, laneX(l) + w + 0.05, 0.022,
+      fl > 0 ? 1 : on ? 0.3 : 0.03, fl > 0 ? 0.48 : on ? 0.27 : 0.02, fl > 0 ? 0.1 : on ? 0.55 : 0.1, fl > 0 ? 0.35 + 0.6 * fl : on ? 0.7 : 0.6);
+  }
+  for (let l = 0; l < 3; l++) for (let i = 0; i < cap; i++){
+    const sl = S.meter[l][i], z0 = dist + near + i * depth + depth * 0.1, z1 = z0 + depth * 0.82, x = laneX(l);
+    if (!sl){ quadOnTrack(G, path, z0, z1, x - w, x + w, 0.03, 1, 1, 1, 0.09); quadOnTrack(G, path, z0, z1, x, x, 0.03, 0, 0, 0, 0); }
+    else if (sl.type === 'b'){ quadOnTrack(G, path, z0, z1, x - w, x + w, 0.03, 0.3, 0.7, 1, 0.97); quadOnTrack(G, path, z0, z1, x, x, 0.03, 0, 0, 0, 0); }
+    else { const a = clamp(0.35 + 0.65 * sl.left / CONFIG.blockerDecay, 0, 1);   // blockers fade as they decay; the dark core marks them apart from blue by shape too
+      quadOnTrack(G, path, z0, z1, x - w, x + w, 0.03, 1, 0.3, 0.37, a); quadOnTrack(G, path, z0 + depth * 0.2, z1 - depth * 0.2, x - w * 0.45, x + w * 0.45, 0.034, 0.12, 0.02, 0.1, a * 0.85); }
+  }
+  G.mesh.geometry.attributes.position.needsUpdate = G.mesh.geometry.attributes.color.needsUpdate = true;
+}
+// a thin white box around each blue person still to catch: run through any part of it in that lane to catch them.
+// Boxes that touch in one lane (a held line) merge into one long box; the box shrinks as you run through it
+function drawZones(path, dist){
+  const G = R.zones, w = CONFIG.laneWidth * 0.42, th = 0.045, y = 0.025, a = [-1, -1, -1], b = [-1, -1, -1]; G.n = 0;
+  const flush = l => {
+    if (a[l] < 0) return; const x = laneX(l), za = Math.max(a[l], dist - 2), zb = b[l]; a[l] = b[l] = -1;
+    if (zb <= za || G.n + 4 > G.max) return;
+    quadOnTrack(G, path, za, za + th, x - w, x + w, y, 1, 1, 1, 0.9);
+    quadOnTrack(G, path, zb - th, zb, x - w, x + w, y, 1, 1, 1, 0.9);
+    quadOnTrack(G, path, za, zb, x - w, x - w + th, y, 1, 1, 1, 0.9);
+    quadOnTrack(G, path, za, zb, x + w - th, x + w, y, 1, 1, 1, 0.9);
+  };
+  for (const p of S.people){
+    if (p.z - dist > FAR + 6) break;
+    if (p.type !== 'friendly' || p.done || p.zB < dist - 2) continue;
+    const l = p.lane;
+    if (a[l] >= 0 && p.zA <= b[l] + 0.05) b[l] = Math.max(b[l], p.zB);
+    else { flush(l); a[l] = p.zA; b[l] = p.zB; }
+  }
+  for (let l = 0; l < 3; l++) flush(l);
+  for (const p of S.people){   // the power-up's zone, in orange
+    if (p.z - dist > FAR + 6) break;
+    if (p.type !== 'power' || p.done || G.n + 4 > G.max) continue;
+    const x = laneX(p.lane), za = Math.max(p.zA, dist - 2), zb = p.zB, w2 = w + 0.05, t2 = th * 1.6; if (zb <= za) continue;
+    quadOnTrack(G, path, za, za + t2, x - w2, x + w2, y, 1, 0.48, 0.1, 1); quadOnTrack(G, path, zb - t2, zb, x - w2, x + w2, y, 1, 0.48, 0.1, 1);
+    quadOnTrack(G, path, za, zb, x - w2, x - w2 + t2, y, 1, 0.48, 0.1, 1); quadOnTrack(G, path, za, zb, x + w2 - t2, x + w2, y, 1, 0.48, 0.1, 1);
+  }
+  G.mesh.geometry.setDrawRange(0, G.n * 6);
+  G.mesh.geometry.attributes.position.needsUpdate = G.mesh.geometry.attributes.color.needsUpdate = true;
+}
+function drawSky(t, run, pulse){
+  let gr = bg.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, '#07041a'); gr.addColorStop(1, '#2c1157'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
+  const stageX = cx - camX * s0 * 0.08;
+  for (let i = 0; i < 6; i++){ const ang = -Math.PI / 2 + Math.sin(t * 0.7 + i * 1.3) * 0.9, len = H * 0.6, x0 = stageX + (i - 2.5) * W * 0.05;
+    bg.fillStyle = ['rgba(255,122,26,', 'rgba(192,132,252,', 'rgba(77,178,255,'][i % 3] + (0.04 + (run ? S.vibe * 0.06 : 0.03) + pulse * 0.07) + ')';
+    bg.beginPath(); bg.moveTo(x0, hor); bg.lineTo(x0 + Math.cos(ang - 0.07) * len, hor + Math.sin(ang - 0.07) * len); bg.lineTo(x0 + Math.cos(ang + 0.07) * len, hor + Math.sin(ang + 0.07) * len); bg.fill(); }
+  gr = bg.createRadialGradient(stageX, hor, 0, stageX, hor, W * 0.5); gr.addColorStop(0, 'rgba(255,140,60,' + (0.5 + pulse * 0.3) + ')'); gr.addColorStop(1, 'rgba(255,140,60,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
+  gr = bg.createLinearGradient(0, hor, 0, H); gr.addColorStop(0, '#22103f'); gr.addColorStop(1, '#0d0824'); bg.fillStyle = gr; bg.fillRect(0, hor, W, H - hor);
+}
+function screenOf(path, d, lat, y){ worldAt(path, d, lat, y, R.v2).project(R.camera); return { x: (R.v2.x + 1) / 2 * W, y: (1 - R.v2.y) / 2 * H }; }
+
+function render(){
+  const run = S.mode !== 'menu', t = run ? S.time : performance.now() / 1000, pulse = run ? S.beatPulse * (0.35 + 0.9 * S.vibe) : 0, path = S.path;
+  const dist = run ? S.dist : (t * 5) % Math.max(50, path.total - 80);
+  camX = (run ? S.x : 0) * 0.55;
+  drawSky(t, run, pulse);
+  g.clearRect(0, 0, W, H);
+  if (!R){ if (glFailed){ g.fillStyle = '#f4efe6'; g.font = '700 15px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('3D could not start here (no WebGL, or the 3D library did not load).', cx, H * 0.55); } return; }
+  if (R.path !== path) buildWorld(path);
+  const T = THREE, cam = R.camera, q = pathAt(path, dist), n = 1 / Math.sqrt(1 + q.th * q.th), fx = q.th * n, fz = -n;   // fx, fz = forward on the ground
+  // camera: CAM_BACK behind and camH above the runner, looking along the track, tipped a little with the slope
+  worldAt(path, dist, camX, LENS.up, cam.position); cam.position.x -= fx * LENS.back; cam.position.z -= fz * LENS.back;
+  if (run && S.shake > 0){ cam.position.x += (Math.random() - 0.5) * 0.25 * S.shake; cam.position.y += (Math.random() - 0.5) * 0.2 * S.shake; }
+  const cp = Math.cos(LENS.pitch) * 10; cam.lookAt(cam.position.x + fx * cp, cam.position.y - Math.sin(LENS.pitch) * 10 + q.g * CONFIG.track.pitchFollow * 10, cam.position.z + fz * cp);
+  R.zoom += ((run ? path.paceAt(S.time) : 0.5) - R.zoom) * 0.07; zoomNow = 1 - CONFIG.track.zoom * (R.zoom - 0.5);
+  if (Math.abs(cam.zoom - zoomNow) > 1e-4){ cam.zoom = zoomNow; cam.updateProjectionMatrix(); }
+  R.scene.fog.near = 42 + LENS.back; R.scene.fog.far = 64 + LENS.back;
+  R.railMat.opacity = 0.5 + pulse * 0.45;
+
+  // people on the track
+  let used = 0, usedPow = 0;
+  if (run) for (const p of S.people){
+    if (p.gone) continue; const z = p.z - dist; if (z < -LENS.back) continue; if (z > FAR + 6 || used >= R.pool.length) break;
+    if (p.type === 'power'){
+      const W = R.powers[usedPow++]; if (!W) continue; W.grp.visible = true;
+      worldAt(path, p.z, laneX(p.lane), 0, W.grp.position); W.gem.rotation.y = t * 2.5 + p.phase; W.gem.position.y = 1.15 + Math.sin(t * 4 + p.phase) * 0.12;
+      W.gem.scale.setScalar(1 + S.beatPulse * 0.25); continue;
+    }
+    const P = R.pool[used++], friendly = p.type === 'friendly', a = z < 0.3 ? clamp(0.25 + z / 1.6, 0, 1) : 1, pq = pathAt(path, p.z);
+    P.grp.visible = true; worldAt(path, p.z, laneX(p.lane), 0, P.grp.position); P.grp.rotation.y = Math.PI - Math.atan(pq.th);
+    P.mat.color.setHex(friendly ? 0x4db2ff : 0xff4d5e); P.mat.emissive.setHex(friendly ? 0x0f3352 : 0x4a0f18); P.mat.opacity = a; P.palm.material.opacity = a;
+    P.grp.scale.set(friendly ? 1 : 1.32, 1, friendly ? 1 : 1.12); P.palm.visible = friendly;
+    if (friendly){ const wave = Math.sin(t * 7 + p.phase) * 0.18; P.arms[1].rotation.z = -0.36 + wave; P.arms[0].rotation.z = 2.84;
+      P.grp.position.y += Math.abs(Math.sin(t * Math.PI * S.track.bpm / 60 + p.phase)) * 0.12; }
+    else { P.arms[1].rotation.z = -2.5; P.arms[0].rotation.z = 2.5; }
+    P.grp.rotation.z = 0;
+    if (p.fly !== undefined){   // knocked away by the shockwave: thrown sideways and up, spinning, fading out
+      const k = p.fly / 0.9; worldAt(path, p.z + k * 3, laneX(p.lane) + p.flyDir * k * 9, Math.sin(Math.min(1, k * 1.3) * Math.PI) * 2.4 + k * 1.5, P.grp.position);
+      P.grp.rotation.z = -p.flyDir * k * 5; P.mat.opacity = P.palm.material.opacity = Math.max(0, 1 - k * k);
+    }
+  }
+  for (let i = used; i < R.pool.length; i++) R.pool[i].grp.visible = false;
+  for (let i = usedPow; i < R.powers.length; i++) R.powers[i].grp.visible = false;
+  // the force field: sized to what it pushes away (all three lanes, fieldReach ahead), pulsing on the beat, flickering as it runs out
+  R.field.visible = run && S.field > 0;
+  if (R.field.visible){
+    const reach = CONFIG.power.fieldReach, half = CONFIG.laneWidth * 1.5 + 0.4, ending = S.field < 1.5 ? (Math.sin(t * 22) > 0 ? 1 : 0.35) : 1;
+    const fin = Math.min(1, (S.fieldDur - S.field) / 0.25);   // grows out over a quarter second when it starts
+    worldAt(path, dist + reach / 2 - 0.6, 0, 0, R.field.position); R.field.rotation.y = -Math.atan(q.th);
+    R.field.scale.set(half * fin, (2.2 + S.beatPulse * 0.25) * fin, (reach / 2 + 1) * fin);
+    R.fieldMats[0].opacity = (0.13 + S.beatPulse * 0.1) * ending; R.fieldMats[1].opacity = 0.55 * ending;
+  }
+  // the shockwave ring
+  R.ring.visible = run && !!S.wave;
+  if (R.ring.visible){
+    const k = S.wave.t / 0.7, rr = 1 + S.wave.R * Math.sqrt(k);
+    worldAt(path, S.wave.d, S.x, 0.06, R.ring.position); R.ring.scale.set(rr, rr, 1); R.ring.material.opacity = (1 - k) * 0.9;
+  }
+
+  // the runner
+  R.runner.visible = run;
+  if (run){
+    const st = S.stumble / CONFIG.stumbleTime, ph = S.runPhase;
+    const jk = S.air > 0 ? S.air / S.airDur : 0, jy = 4 * S.airH * jk * (1 - jk);   // jump arc
+    worldAt(path, dist, S.x, jy, R.runner.position); R.runner.rotation.y = -Math.atan(q.th);
+    R.runBody.position.y = Math.abs(Math.sin(ph)) * 0.07;
+    R.runner.rotation.z = -clamp((S.tx - S.x) * 0.22, -0.3, 0.3) - Math.sin(st * 9) * st * 0.2;
+    R.legs.forEach((l, i) => { l.rotation.x = jk > 0 ? (i ? -0.9 : 0.5) : Math.sin(ph + (i ? 0 : Math.PI)) * 0.5; });   // tuck in the air
+    R.runArms.forEach((a, i) => { a.rotation.x = Math.sin(ph + (i ? Math.PI : 0)) * 0.6; });
+  }
+  R.totem.visible = R.grid.mesh.visible = R.zones.mesh.visible = run;
+  if (run){ drawGrid(path, dist); drawZones(path, dist); }
+  if (run) R.friends.forEach((f, i) => { f.position.y = Math.abs(Math.sin(t * 6 + i)) * 0.18; });
+
+  // the side crowd scrolls past with the runner
+  const dm = R.dummy;
+  R.side.forEach((c, i) => {
+    const d = dist + ((c.z0 - dist) % 90 + 90) % 90 - 1.5;   // only from the runner forward, so nobody looms at the bottom of the screen
+    worldAt(path, d, c.lat, 0, dm.position); dm.scale.set(1, c.h, 1);
+    const bob = Math.abs(Math.sin(t * 5 + c.ph)) * 0.08;
+    dm.position.y += 0.67 * c.h + bob; dm.updateMatrix(); R.sideBodies.setMatrixAt(i, dm.matrix);
+    dm.position.y += 0.73 * c.h; dm.scale.set(1, 1, 1); dm.updateMatrix(); R.sideHeads.setMatrixAt(i, dm.matrix);
+  });
+  R.sideBodies.instanceMatrix.needsUpdate = R.sideHeads.instanceMatrix.needsUpdate = true;
+
+  R.renderer.render(R.scene, cam);
+
+  if (!run) return;
+  // call-outs above the runner
+  for (const pp of S.popups){ const k = pp.t / pp.life, sp = screenOf(path, dist, pp.x, 2.3);
+    g.globalAlpha = 1 - k * k; g.fillStyle = pp.color; g.font = '900 ' + Math.round(clamp(s0 * 0.42, 14, 30) * pp.size) + 'px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 8; g.fillText(pp.text, clamp(sp.x, 70, W - 70), sp.y - k * 50); g.shadowBlur = 0; g.globalAlpha = 1; }
+  drawHUD(); if (S.paused) drawPause();
+}
+
+function drawPause(){
+  g.fillStyle = 'rgba(8,4,24,.62)'; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f4efe6'; g.font = '900 44px Helvetica, Arial, sans-serif';
+  if (S.resumeAt){ const n = Math.ceil((S.resumeAt - performance.now()) / 500); g.font = '900 72px Helvetica, Arial, sans-serif'; g.fillStyle = '#ff7a1a'; g.fillText(String(Math.max(1, n)), cx, H * 0.42); g.textBaseline = 'alphabetic'; return; }
+  g.fillText('PAUSED', cx, H * 0.42);
+  g.font = '700 15px Helvetica, Arial, sans-serif'; g.fillStyle = '#cfc7e6';
+  g.fillText(matchMedia('(pointer: coarse)').matches ? 'Tap to keep running' : 'Esc to keep running  ·  R to restart  ·  M for the menu', cx, H * 0.42 + 44);
+  g.textBaseline = 'alphabetic';
+}
+function drawHUD(){
+  const left = Math.max(0, S.courseMeters - S.dist), prog = clamp(S.dist / S.courseMeters, 0, 1);
+  // totem distance replaces the score bar (Flow 1.4)
+  const bw = Math.min(W - 120, 420), bx = cx - bw / 2, by = 34;
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#f4efe6'; g.font = '800 14px Helvetica, Arial, sans-serif';
+  g.fillText('TOTEM · ' + Math.ceil(left) + ' m', cx, by - 10);
+  if (S.field > 0 || S.air > 0){   // time left on the ability
+    const k = S.air > 0 ? 1 : S.field / Math.max(0.01, S.fieldDur), fw = 160;
+    g.fillStyle = 'rgba(255,122,26,.22)'; rr(cx - fw / 2, by + 20, fw, 6, 3); g.fill();
+    g.fillStyle = '#ff7a1a'; rr(cx - fw / 2, by + 20, Math.max(6, fw * k), 6, 3); g.fill();
+    g.fillStyle = '#ffb070'; g.font = '800 11px Helvetica, Arial, sans-serif';
+    g.fillText(S.air > 0 ? 'BOOST' : 'FIELD · ' + S.field.toFixed(1) + 's', cx, by + 42);
+    g.font = '800 14px Helvetica, Arial, sans-serif'; g.fillStyle = '#f4efe6';
+  }
+  g.fillStyle = 'rgba(255,255,255,.16)'; rr(bx, by, bw, 8, 4); g.fill();
+  g.fillStyle = '#ff7a1a'; rr(bx, by, Math.max(8, bw * prog), 8, 4); g.fill();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(bx + bw * prog, by + 4, 7, 0, 6.29); g.fill();
+  g.fillStyle = '#ff7a1a'; g.fillRect(bx + bw - 2, by - 9, 3, 22); rr(bx + bw - 9, by - 15, 17, 10, 2); g.fill();
+  drawScore();
+}
+// the score, big in the top-left: it counts up to the new total and kicks a little bigger each time it goes up
+let shownScore = 0, scoreKick = 0, lastScore = 0;
+function drawScore(){
+  if (S.score < lastScore) shownScore = S.score;   // a new run
+  if (S.score > lastScore) scoreKick = 1; lastScore = S.score;
+  shownScore += (S.score - shownScore) * 0.2; if (Math.abs(S.score - shownScore) < 1) shownScore = S.score;
+  scoreKick = Math.max(0, scoreKick - 0.08);
+  const big = clamp(Math.min(W, H) * 0.055, 26, 46), x = 18, y = 22;
+  g.save(); g.textAlign = 'left'; g.textBaseline = 'top'; g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 10;
+  g.fillStyle = '#cfc7e6'; g.font = '800 ' + Math.round(big * 0.34) + 'px Helvetica, Arial, sans-serif'; g.fillText('SCORE', x, y);
+  const sc = 1 + 0.12 * scoreKick; g.translate(x, y + big * 0.42); g.scale(sc, sc);
+  g.fillStyle = '#ffffff'; g.font = '900 ' + Math.round(big) + 'px Helvetica, Arial, sans-serif'; g.fillText(Math.round(shownScore).toLocaleString(), 0, 0);
+  g.restore(); g.save(); g.textAlign = 'left'; g.textBaseline = 'top'; g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = 10;
+  if (S.streak > 1){
+    const mult = 1 + Math.floor(S.streak / 8);
+    g.fillStyle = '#4db2ff'; g.font = '800 ' + Math.round(big * 0.42) + 'px Helvetica, Arial, sans-serif';
+    g.fillText((mult > 1 ? 'x' + mult + '  ' : '') + 'STREAK ' + S.streak, x, y + big * 1.5);
+  }
+  g.restore();
+}
+
+/* ---------- input ---------- */
+window.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.key === 'Escape' && S.mode === 'run'){ setPaused(!S.paused); e.preventDefault(); return; }
+  if (S.paused && (e.key === 'm' || e.key === 'M')){ toMenu(); return; }
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { move(-1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { move(1); e.preventDefault(); }
+  else if ((e.key === 'r' || e.key === 'R') && S.mode !== 'menu') start(S.track);
+});
+let touch = null;
+// mouse / trackpad: the runner follows the pointer. The camera pans with the runner (camX = 0.55 * x), so undo that here.
+window.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const lim = CONFIG.laneWidth * CONFIG.mouseReach; mouseX = clamp((e.clientX - cx) / (s0 * zoomNow * 0.45), -lim, lim); if (S.mode === 'run') ctrl = 'mouse'; });
+// touch: the runner follows your finger sideways, wherever it is on the screen
+const touchSteer = e => { if (e.pointerType === 'mouse' || S.mode !== 'run') return; if (S.paused){ if (e.type === 'pointerdown') setPaused(false); return; } const lim = CONFIG.laneWidth * CONFIG.mouseReach; mouseX = clamp((e.clientX - cx) / (s0 * zoomNow * 0.45), -lim, lim); ctrl = 'mouse'; e.preventDefault(); };
+cv.addEventListener('pointerdown', touchSteer); cv.addEventListener('pointermove', touchSteer);
+
+/* ---------- screens ---------- */
+const menuEl = document.getElementById('menu'), endEl = document.getElementById('end');
+function setPaused(on){
+  if (S.mode !== 'run') return;
+  if (on){ if (S.paused) { S.resumeAt = 0; return; } S.paused = true; S.resumeAt = 0; Sound.pause(); cv.style.cursor = ''; return; }
+  if (!S.paused || S.resumeAt) return;
+  S.resumeAt = performance.now() + 1500; cv.style.cursor = 'none';   // a 3-2-1 so you can get your hand back on the mouse
+}
+function checkResume(){ if (S.paused && S.resumeAt && performance.now() >= S.resumeAt){ S.paused = false; S.resumeAt = 0; Sound.resume(); } }
+function toMenu(){ endEl.hidden = true; menuEl.hidden = false; S.mode = 'menu'; S.paused = false; cv.style.cursor = ''; Sound.resume(); Sound.stopSong(); }
+function start(track){ Sound.init(); Sound.resume(); cv.style.cursor = 'none'; menuEl.hidden = true; endEl.hidden = true; resetRun(track); }
+const tracksEl = document.getElementById('tracks');
+function trackCard(tr){
+  const b = document.createElement('button'); b.className = 'track';
+  const bars = [0.2, 0.4, 0.6, 0.8, 1].map((v, i) => '<i class="' + (tr.energy >= v - 0.15 ? 'on' : '') + '" style="height:' + (8 + i * 4) + 'px"></i>').join('');
+  b.innerHTML = '<b></b><small></small><span class="energy" title="energy">' + bars + '</span>';
+  b.querySelector('b').textContent = tr.name; b.querySelector('small').textContent = tr.sub;
+  b.addEventListener('click', () => start(tr)); return b;
+}
+const BUNDLED = window.SNDR_SONGS || [];   // the menu lists songs only; the old synth sets (CONFIG.tracks) just give the menu something to fly over
+/* your own song: decode, analyse, add it as a track */
+const pickEl = document.getElementById('pick'), fileEl = document.getElementById('file'), statusEl = document.getElementById('pickStatus');
+function songTrack(buffer, name, tag){   // analyse a decoded song and wrap it as a track
+  const an = analyseSong(buffer, CONFIG.songClipSeconds);
+  const hand = Object.keys(CONFIG.chorusAt || {}).find(k => name.toLowerCase().includes(k.toLowerCase()));
+  if (hand){   // choruses set by hand: snap each to the nearest beat and let it run chorusBars bars (or up to the next one)
+    const sec = v => { const [m, x] = String(v).split(':').map(Number); return x === undefined ? m : m * 60 + x; };
+    const bs = CONFIG.chorusAt[hand].map(sec).sort((a, b) => a - b).map(t => { let bi = 0; an.beats.forEach((bt, i) => { if (Math.abs(bt - t) < Math.abs(an.beats[bi] - t)) bi = i; }); return bi; });
+    an.sections = bs.map((b0, i) => ({ b0, b1: Math.min(an.beats.length, b0 + 4 * CONFIG.chorusBars, i + 1 < bs.length ? bs[i + 1] : 1e9), chorus: true, start: true, inten: 1 }));
+  }
+  const mean = an.energy.reduce((a, b) => a + b, 0) / Math.max(1, an.energy.length);
+  const m = Math.floor(an.duration / 60), sec = String(Math.floor(an.duration % 60)).padStart(2, '0');
+  const mmss = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  const chs = (an.sections || []).filter(x => x.start).map(x => mmss(an.beats[x.b0]));
+  const chTxt = chs.length ? ' · chorus at ' + chs.join(', ') : '';
+  return { id: 'song', name, sub: Math.round(an.bpm) + ' BPM · ' + m + ':' + sec + chTxt + (tag || ''), bpm: an.bpm, energy: mean, seed: buffer.length % 100000 + 7, song: { buffer, analysis: an } };
+}
+/* Songs you add are remembered in this browser (IndexedDB), so they are there on the next visit without uploading again.
+   They never leave the device. If the browser refuses storage, everything still works for the current visit. */
+const Store = (() => { let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { try { const rq = indexedDB.open('sndr-game', 1); rq.onupgradeneeded = () => rq.result.createObjectStore('songs', { keyPath: 'name' }); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); } catch (e){ rej(e); } }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('songs', mode), rq = fn(t.objectStore('songs')); t.oncomplete = () => res(rq.result); t.onerror = t.onabort = () => rej(t.error); }));
+  return { all: () => tx('readonly', st => st.getAll()).catch(() => []), put: (name, bytes) => tx('readwrite', st => st.put({ name, bytes })).then(() => true).catch(() => false), clear: () => tx('readwrite', st => st.clear()).catch(() => null) };
+})();
+const forgetEl = document.getElementById('forget');
+function songCard(name, cls){   // a greyed-out card that shows while a song is being read
+  let ph = [...tracksEl.children].find(c => c.dataset.name === name);
+  const fresh = document.createElement('button'); fresh.className = 'track song ' + cls; fresh.disabled = true; fresh.style.opacity = 0.55; fresh.dataset.name = name;
+  fresh.innerHTML = '<b></b><small>Finding the beat…</small>'; fresh.querySelector('b').textContent = name;
+  if (ph) tracksEl.replaceChild(fresh, ph); else tracksEl.appendChild(fresh);
+  return fresh;
+}
+async function addSong(name, bytes, ph, tag){   // bytes: ArrayBuffer of the audio file
+  try {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, dec = new OAC(2, 2, 44100);
+    const buffer = await new Promise((res, rej) => dec.decodeAudioData(bytes, res, rej));
+    await new Promise(r => setTimeout(r, 30));
+    const card = trackCard(songTrack(buffer, name, tag || '')); card.className = ph.className; card.dataset.name = name; tracksEl.replaceChild(card, ph);
+    diffEl.hidden = false; return card;
+  } catch (e){ ph.querySelector('small').textContent = e && e.message && /short/.test(e.message) ? e.message : 'Could not read this song. Try an mp3, wav or m4a that is not copy-protected.'; return null; }
+}
+async function loadSong(file){
+  if (!file) return;
+  const name = file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim(), ph = songCard(name, 'saved');
+  statusEl.textContent = 'Reading ' + file.name + '…';
+  let bytes; try { bytes = await file.arrayBuffer(); } catch (e){ ph.remove(); statusEl.textContent = 'Could not read that file.'; return; }
+  const kept = await Store.put(name, bytes.slice(0)), card = await addSong(name, bytes, ph, '');
+  if (!card){ statusEl.textContent = 'Could not read that file. Try an mp3, wav or m4a that is not copy-protected.'; return; }
+  card.focus(); forgetEl.hidden = !kept;
+  statusEl.textContent = kept ? 'Ready, and saved in this browser, so it will be here next time. Add another any time.' : 'Ready. This browser would not save it, so it will need adding again next visit.';
+}
+const diffEl = document.getElementById('diff'), segEl = document.getElementById('seg');
+Object.keys(CONFIG.difficulty).forEach(key => { const b = document.createElement('button'); b.textContent = CONFIG.difficulty[key].label; b.setAttribute('aria-pressed', key === difficulty);
+  b.addEventListener('click', () => { difficulty = key; segEl.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }); segEl.appendChild(b); });
+pickEl.addEventListener('click', () => { Sound.init(); fileEl.click(); });
+// on opening: list bundled songs and songs saved in this browser straight away, then read them one at a time
+(async () => {
+  const jobs = BUNDLED.map(sng => ({ name: sng.name, cls: 'bundled', bytes: () => { const bin = atob(sng.data), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); sng.data = null; return b.buffer; } }));
+  const saved = await Store.all();
+  for (const sv of saved) if (!jobs.some(j => j.name === sv.name)) jobs.push({ name: sv.name, cls: 'saved', bytes: () => sv.bytes });
+  forgetEl.hidden = !saved.length;
+  for (const j of jobs) j.card = songCard(j.name, j.cls);
+  for (const j of jobs){ await new Promise(r => setTimeout(r, 60)); await addSong(j.name, j.bytes(), j.card, ''); }
+})();
+/* the online library: when the game is hosted, it lists the songs in songs/library.json. Each song downloads and is analysed
+   only when someone taps it, so phones are not made to fetch every song up front. Edit library.json to change the list:
+   [{ "title": "Song", "artist": "Artist", "file": "song.mp3", "chorus": ["0:42", "1:18"] }]   (chorus is optional) */
+(async () => {
+  let lib; try { const r = await fetch('songs/library.json', { cache: 'no-cache' }); if (!r.ok) return; lib = await r.json(); } catch (e){ return; }
+  if (!Array.isArray(lib) || !lib.length) return;
+  const libEl = document.getElementById('libHead'); if (libEl) libEl.hidden = false;
+  for (const en of lib){
+    if (!en || !en.file) continue;
+    const title = en.title || en.file.replace(/\.[^.]+$/, ''), b = document.createElement('button'); b.className = 'track song';
+    b.innerHTML = '<b></b><small></small>'; b.querySelector('b').textContent = title;
+    const sub = b.querySelector('small'), hint = (en.artist ? en.artist + ' · ' : '') + 'tap to play'; sub.textContent = hint;
+    let track = null, busy = false;
+    b.addEventListener('click', async () => {
+      Sound.init();   // unlock audio inside the tap, which phones require
+      if (track){ start(track); return; }
+      if (busy) return; busy = true;
+      try {
+        const r = await fetch('songs/' + encodeURIComponent(en.file).replace(/%2F/g, '/'));
+        if (!r.ok) throw new Error('not found');
+        const total = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader ? r.body.getReader() : null; let bytes;
+        if (rd){ const parts = []; let got = 0;
+          for (;;){ const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; sub.textContent = 'Loading ' + (total ? Math.round(100 * got / total) + '%' : Math.round(got / 1e6) + ' MB') + '…'; }
+          const all = new Uint8Array(got); let o = 0; for (const p of parts){ all.set(p, o); o += p.length; } bytes = all.buffer;
+        } else { sub.textContent = 'Loading…'; bytes = await r.arrayBuffer(); }
+        sub.textContent = 'Finding the beat…'; await new Promise(res => setTimeout(res, 40));
+        const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, dec = new OAC(2, 2, 44100);
+        const buffer = await new Promise((res, rej) => dec.decodeAudioData(bytes, res, rej));
+        if (Array.isArray(en.chorus) && en.chorus.length) CONFIG.chorusAt[title] = en.chorus;
+        track = songTrack(buffer, title, en.artist ? ' · ' + en.artist : '');
+        sub.textContent = track.sub; diffEl.hidden = false;
+        if (S.mode === 'menu') start(track);
+      } catch (e){ sub.textContent = 'Could not load this song. ' + hint; }
+      busy = false;
+    });
+    tracksEl.appendChild(b);
+  }
+})();
+forgetEl.addEventListener('click', () => { Store.clear(); tracksEl.querySelectorAll('.saved').forEach(c => c.remove()); forgetEl.hidden = true; statusEl.textContent = 'Saved songs removed from this browser.'; });
+fileEl.addEventListener('change', () => { loadSong(fileEl.files[0]); fileEl.value = ''; });
+window.addEventListener('dragover', e => { e.preventDefault(); if (S.mode === 'menu') pickEl.classList.add('over'); });
+window.addEventListener('dragleave', () => pickEl.classList.remove('over'));
+window.addEventListener('drop', e => { e.preventDefault(); pickEl.classList.remove('over'); if (S.mode === 'menu' && e.dataTransfer && e.dataTransfer.files[0]) loadSong(e.dataTransfer.files[0]); });
+document.getElementById('again').addEventListener('click', () => start(S.track));
+document.getElementById('change').addEventListener('click', toMenu);
+window.addEventListener('blur', () => setPaused(true));   // switching away from the game pauses it
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+const pauseBtn = document.getElementById('pauseBtn');
+pauseBtn.addEventListener('click', e => { e.stopPropagation(); setPaused(!S.paused); });
+setInterval(() => { pauseBtn.hidden = S.mode !== 'run'; }, 250);
+document.getElementById('mute').addEventListener('click', e => { Sound.init(); e.currentTarget.textContent = 'sound: ' + (Sound.toggle() ? 'off' : 'on'); });
+
+S.path = buildCourse(S.track).path;   // something to fly over behind the menu
+
+/* ---------- main loop ---------- */
+let last = performance.now();
+function frame(now){ const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); render(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
