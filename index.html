@@ -1293,7 +1293,10 @@ pickEl.addEventListener('click', () => { Sound.init(); fileEl.click(); });
    only when someone taps it, so phones are not made to fetch every song up front. Edit library.json to change the list:
    [{ "title": "Song", "artist": "Artist", "file": "song.mp3", "chorus": ["0:42", "1:18"] }]   (chorus is optional) */
 (async () => {
-  let lib; try { const r = await fetch('songs/library.json', { cache: 'no-cache' }); if (!r.ok) return; lib = await r.json(); } catch (e){ return; }
+  let lib, txt; try { const r = await fetch('songs/library.json', { cache: 'no-cache' }); if (!r.ok) return; txt = await r.text(); } catch (e){ return; }
+  // forgiving: a comma after the last song (an easy slip when editing) is ignored rather than breaking the whole list
+  try { lib = JSON.parse(txt.replace(/,\s*([\]}])/g, '$1')); }
+  catch (e){ statusEl.textContent = 'The song list (songs/library.json) has a typo, so no songs could be listed: ' + e.message; return; }
   if (!Array.isArray(lib) || !lib.length) return;
   const libEl = document.getElementById('libHead'); if (libEl) libEl.hidden = false;
   for (const en of lib){
