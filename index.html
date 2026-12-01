@@ -46,6 +46,7 @@
   .drop:hover, .drop:focus-visible, .drop.over { border-color:var(--orange); color:#fff; outline:none; }
   .drop small { display:block; color:#9d94c2; font-size:12px; margin-top:2px; }
   .track.song { border-color:var(--orange); }
+  .track.song.picked { background:#2a1d4a; }
   .forget { background:none; color:#9d94c2; font-size:12px; text-decoration:underline; padding:0 0 12px; display:block; }
   .forget[hidden] { display:none; }
   .diff { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:13px; color:#cfc7e6; }
@@ -1298,37 +1299,43 @@ pickEl.addEventListener('click', () => { Sound.init(); fileEl.click(); });
   try { lib = JSON.parse(txt.replace(/,\s*([\]}])/g, '$1')); }
   catch (e){ statusEl.textContent = 'The song list (songs/library.json) has a typo, so no songs could be listed: ' + e.message; return; }
   if (!Array.isArray(lib) || !lib.length) return;
-  const libEl = document.getElementById('libHead'); if (libEl) libEl.hidden = false;
+  diffEl.hidden = false;   // pick a difficulty before choosing a song
+  // each song downloads and is analysed once; a tap and the background reader share the same work
+  const ready = [];
   for (const en of lib){
     if (!en || !en.file) continue;
     const title = en.title || en.file.replace(/\.[^.]+$/, ''), b = document.createElement('button'); b.className = 'track song';
-    b.innerHTML = '<b></b><small></small>'; b.querySelector('b').textContent = title;
+    const bars = e => [0.2, 0.4, 0.6, 0.8, 1].map((v, i) => '<i class="' + (e >= v - 0.15 ? 'on' : '') + '" style="height:' + (8 + i * 4) + 'px"></i>').join('');
+    b.innerHTML = '<b></b><small></small><span class="energy" title="energy">' + bars(-1) + '</span>'; b.querySelector('b').textContent = title;
     const sub = b.querySelector('small'), hint = (en.artist ? en.artist + ' · ' : '') + 'tap to play'; sub.textContent = hint;
-    let track = null, busy = false;
+    let job = null, wanted = false;
+    const ensure = () => job || (job = (async () => {
+      const r = await fetch('songs/' + encodeURIComponent(en.file).replace(/%2F/g, '/'));
+      if (!r.ok) throw new Error('not found');
+      const total = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader ? r.body.getReader() : null; let bytes;
+      if (rd){ const parts = []; let got = 0;
+        for (;;){ const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; sub.textContent = 'Loading ' + (total ? Math.round(100 * got / total) + '%' : Math.round(got / 1e6) + ' MB') + '…'; }
+        const all = new Uint8Array(got); let o = 0; for (const p of parts){ all.set(p, o); o += p.length; } bytes = all.buffer;
+      } else { sub.textContent = 'Loading…'; bytes = await r.arrayBuffer(); }
+      sub.textContent = 'Finding the beat…'; await new Promise(res => setTimeout(res, 40));
+      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, dec = new OAC(2, 2, 44100);
+      const buffer = await new Promise((res, rej) => dec.decodeAudioData(bytes, res, rej));
+      if (Array.isArray(en.chorus) && en.chorus.length) CONFIG.chorusAt[title] = en.chorus;
+      const tr = songTrack(buffer, title, en.artist ? ' · ' + en.artist : '');
+      sub.textContent = tr.sub; b.querySelector('.energy').innerHTML = bars(tr.energy); return tr;
+    })().catch(e => { job = null; sub.textContent = 'Could not load this song. ' + hint; throw e; }));
     b.addEventListener('click', async () => {
       Sound.init();   // unlock audio inside the tap, which phones require
-      if (track){ start(track); return; }
-      if (busy) return; busy = true;
-      try {
-        const r = await fetch('songs/' + encodeURIComponent(en.file).replace(/%2F/g, '/'));
-        if (!r.ok) throw new Error('not found');
-        const total = +r.headers.get('content-length') || 0, rd = r.body && r.body.getReader ? r.body.getReader() : null; let bytes;
-        if (rd){ const parts = []; let got = 0;
-          for (;;){ const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; sub.textContent = 'Loading ' + (total ? Math.round(100 * got / total) + '%' : Math.round(got / 1e6) + ' MB') + '…'; }
-          const all = new Uint8Array(got); let o = 0; for (const p of parts){ all.set(p, o); o += p.length; } bytes = all.buffer;
-        } else { sub.textContent = 'Loading…'; bytes = await r.arrayBuffer(); }
-        sub.textContent = 'Finding the beat…'; await new Promise(res => setTimeout(res, 40));
-        const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, dec = new OAC(2, 2, 44100);
-        const buffer = await new Promise((res, rej) => dec.decodeAudioData(bytes, res, rej));
-        if (Array.isArray(en.chorus) && en.chorus.length) CONFIG.chorusAt[title] = en.chorus;
-        track = songTrack(buffer, title, en.artist ? ' · ' + en.artist : '');
-        sub.textContent = track.sub; diffEl.hidden = false;
-        if (S.mode === 'menu') start(track);
-      } catch (e){ sub.textContent = 'Could not load this song. ' + hint; }
-      busy = false;
+      wanted = true; tracksEl.querySelectorAll('.track.song').forEach(x => x.classList.toggle('picked', x === b));
+      try { const tr = await ensure(); if (wanted && S.mode === 'menu') start(tr); } catch (e) {}
+      wanted = false;
     });
-    tracksEl.appendChild(b);
+    tracksEl.appendChild(b); ready.push(ensure);
   }
+  // read every song in the background, one at a time, so tempo and choruses show on the menu before anyone taps.
+  // Skipped when the phone asks to save data; then each song loads when tapped
+  const saveData = navigator.connection && navigator.connection.saveData;
+  if (!saveData) for (const go of ready){ await new Promise(r => setTimeout(r, 300)); try { await go(); } catch (e) {} }
 })();
 forgetEl.addEventListener('click', () => { Store.clear(); tracksEl.querySelectorAll('.saved').forEach(c => c.remove()); forgetEl.hidden = true; statusEl.textContent = 'Saved songs removed from this browser.'; });
 fileEl.addEventListener('change', () => { loadSong(fileEl.files[0]); fileEl.value = ''; });
