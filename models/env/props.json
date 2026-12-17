@@ -277,5 +277,55 @@
    19,
    1118
   ]
+ },
+ "crowd_kid": {
+  "file": "crowd_kid.bin",
+  "verts": 746,
+  "tris": 1598,
+  "index32": false,
+  "offsets": [
+   0,
+   8952,
+   11192,
+   14176,
+   17160
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.778,
+   1.625,
+   0.645
+  ],
+  "min": [
+   -0.39,
+   -0.0,
+   -0.317
+  ]
+ },
+ "crowd_punk": {
+  "file": "crowd_punk.bin",
+  "verts": 795,
+  "tris": 1598,
+  "index32": false,
+  "offsets": [
+   0,
+   9540,
+   11928,
+   15108,
+   18288
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.973,
+   1.856,
+   0.648
+  ],
+  "min": [
+   -0.489,
+   -0.002,
+   -0.323
+  ]
  }
 }
