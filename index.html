@@ -1261,7 +1261,7 @@ function updateEnv(path, dist, t, run){
 
   // shards: rings of 16 every 9 m. Each shard's place in all three formations is worked out and blended
   const RG = HALL.ringGap, rspan = HALL.rings * RG, sizes = ['shard_large', 'shard_medium', 'shard_small'], si = [0, 0, 0], K = HALL.perRing;
-  const scl = [2.5, 1.7, 1.15], spin = t * 0.15;
+  const scl = [1.9, 1.3, 0.95], spin = t * 0.15;
   const tgt = [], v1 = new T.Vector3(), v2 = new T.Vector3(), d1 = new T.Vector3(), d2 = new T.Vector3();
   const place = (form, j, dr, gr, kk, f, outP, outD) => {   // outD: the way the shard's tip points
     const L = { x: f.n, z: f.th * f.n };
@@ -1272,7 +1272,7 @@ function updateEnv(path, dist, t, run){
     // the ring and the spiral both go round the track's axis, leaving a gap at the bottom where the track runs
     const fr = form === 0 ? j / (K - 1) : (((j / K + gr * 0.11 + t * 0.06) % 1) + 1) % 1;
     const ph = -Math.PI / 2 + 0.75 + fr * (2 * Math.PI - 1.5), rr = (form === 0 ? 1 : 1.12) * (1 - kk * 0.12);
-    const cx = Math.cos(ph) * 5.4 * rr, cy = 4.8 + Math.sin(ph) * 6.2 * rr;   // tall ellipse: shards stay at the sides and high overhead, clear of the track ahead
+    const cx = Math.cos(ph) * 5.7 * rr, cy = 4.8 + Math.sin(ph) * 6.2 * rr;   // tall ellipse: shards stay at the sides and high overhead, clear of the track ahead
     worldAt(path, dr, cx, cy, outP); outD.set(-Math.cos(ph) * L.x, -Math.sin(ph), -Math.cos(ph) * L.z);
   };
   for (let i = 0; i < HALL.rings; i++){
@@ -1286,7 +1286,7 @@ function updateEnv(path, dist, t, run){
       const b = E.blend * E.blend * (3 - 2 * E.blend);
       p.lerpVectors(v1, v2, b); a.lerpVectors(d1, d2, b).normalize();
       q.setFromUnitVectors(up, a); q2.setFromAxisAngle(up, hrnd(gr, j) * 6.28 + spin * (j % 2 ? 1 : -1)); q.multiply(q2);
-      const grow = (kind === 0 ? 1 + kk * 0.3 : 1 + kk * 0.15) * far * (0.6 + 0.4 * near) * (0.85 + hrnd(gr, j + 40) * 0.3);
+      const grow = (kind === 0 ? 1 + kk * 0.2 : 1 + kk * 0.1) * far * (0.6 + 0.4 * near) * (0.85 + hrnd(gr, j + 40) * 0.3);
       s.setScalar(scl[kind] * grow); put(im, idx, near);
     }
   }
