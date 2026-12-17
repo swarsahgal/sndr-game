@@ -5,13 +5,14 @@ SPEC = {   # file, game height in metres, triangle budget
   'runner': ('/tmp/models/b.glb', 1.78, 22000),
   'punk':   ('/tmp/models/punk.glb', 1.85, 9000),
 }
-def load(name):
-    f, H, budget = SPEC[name]
+def load(name, budget='default'):
+    f, H, b0 = SPEC[name]; budget = b0 if budget == 'default' else budget
     m = trimesh.load(f, force='mesh'); v = m.vertices.copy()
     v[:, 0] *= -1; v[:, 2] *= -1               # turn 180 degrees: the model faced +z, the game wants -z
     v -= [ (v[:,0].max()+v[:,0].min())/2, v[:,1].min(), (v[:,2].max()+v[:,2].min())/2 ]
     v *= H / v[:,1].max()
-    vs, fs = fast_simplification.simplify(v.astype(np.float32), m.faces.astype(np.int32), target_reduction=1 - budget / len(m.faces))
+    if budget is None or budget >= len(m.faces): vs, fs = v, m.faces
+    else: vs, fs = fast_simplification.simplify(v.astype(np.float32), m.faces.astype(np.int32), target_reduction=1 - budget / len(m.faces))
     m2 = trimesh.Trimesh(vs, fs, process=True); trimesh.repair.fix_normals(m2)
     return m2, H
 def blobs(xs, gap):

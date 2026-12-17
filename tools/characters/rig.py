@@ -13,8 +13,8 @@ PARENT = [-1, 0, 1, 1, 3, 1, 5, 0, 7, 0, 9]
 def ss(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 def seg_dist(p, a, b):
     ab = b - a; t = np.clip(((p - a) @ ab) / (ab @ ab), 0, 1); return np.linalg.norm(p - (a + t[:, None] * ab), axis=1), t
-def build(name):
-    m, H = load(name); j = J[name]; v = m.vertices; n = m.vertex_normals; N = len(v)
+def build(name, budget=None):
+    m, H = load(name, budget); j = J[name]; v = m.vertices; n = m.vertex_normals; N = len(v)
     x, y, z = v[:, 0], v[:, 1], v[:, 2]; ax = np.abs(x); side = np.where(x > 0, 0, 1)   # +x = .L, -x = .R (local, facing -z)
     jp = {   # joint positions (rest), z = 0
       'hips': [0, j['crotch'] + 0.04, 0], 'chest': [0, j['waist'], 0], 'head': [0, j['neck'], 0],
@@ -60,60 +60,61 @@ def build(name):
     W = np.clip(W, 0, None); W /= W.sum(1, keepdims=True)
     # keep the 4 strongest bones per vertex (what the GPU skinning takes)
     idx = np.argsort(-W, 1)[:, :4]; wt = np.take_along_axis(W, idx, 1); wt /= wt.sum(1, keepdims=True)
-    col = paint(name, v, n, j, armness, legness, headness)
-    # soft cavity shading: darken creases (stitching, folds), as a toy render would
-    ed = m.edges_unique; dv = v[ed[:, 1]] - v[ed[:, 0]]
-    lap = np.zeros((N, 3)); cnt = np.zeros(N)
-    np.add.at(lap, ed[:, 0], dv); np.add.at(lap, ed[:, 1], -dv); np.add.at(cnt, ed[:, 0], 1); np.add.at(cnt, ed[:, 1], 1)
-    conc = (lap / np.maximum(cnt, 1)[:, None] * n).sum(1)   # > 0: the neighbours sit above the surface = a crease
-    conc = conc / (np.percentile(np.abs(conc), 95) + 1e-9)
-    col = col * (1 - 0.15 * np.clip(conc, 0, 1))[:, None]
-    col = np.clip(col, 0, 1)
-    return m, jp, idx, wt, col
+    uv, back, mix = paint(name, v, n, j, armness, legness, headness)
+    return m, jp, idx, wt, uv, back, mix
 def hexc(h): return np.array([(h >> 16) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255])
 from concept import load as concept
 def bilinear(img, u, v):
     h, w, _ = img.shape; u = np.clip(u, 0, w - 1.001); v = np.clip(v, 0, h - 1.001); x0 = u.astype(int); y0 = v.astype(int); fx = (u - x0)[:, None]; fy = (v - y0)[:, None]
     return (img[y0, x0] * (1 - fx) + img[y0, x0 + 1] * fx) * (1 - fy) + (img[y0 + 1, x0] * (1 - fx) + img[y0 + 1, x0 + 1] * fx) * fy
 def paint(name, v, n, j, arm, leg, head):
-    # colours come straight from the concept image, projected from the front. Clothes look the same front and back, so
-    # that works all round; only the back of the head (and the kid's backpack, the runner's goggle strap) is painted by hand
-    img, (l, r, t, b), _ = concept(name)
+    # the concept image becomes the texture, projected from the front: every vertex gets the image position in front of it.
+    # Clothes look the same front and back, so that works all round; the back of the head (and the kid's backpack, the
+    # jacket and vest backs) get a painted colour instead, blended in by how much the surface faces away
+    img, (l, r, t, b), _ = concept(name); hpx, wpx, _ = img.shape
     x, y, z = v[:, 0], v[:, 1], v[:, 2]; ax = np.abs(x); H = y.max()
     u = l + (x.max() - x) / (x.max() - x.min()) * (r - l)      # image left = the character's right = +x here
     vv = b - (y / H) * (b - t)
-    C = bilinear(img, u, vv)
-    at = lambda fx, fy: bilinear(img, np.array([l + fx * (r - l)]), np.array([t + fy * (b - t)]))[0]   # sample a colour by position in the outline
-    back = np.clip((n[:, 2] + 0.15) / 0.4, 0, 1)                 # 0 facing the front, 1 facing the back
+    uv = np.c_[u / (wpx - 1), 1 - vv / (hpx - 1)]
+    at = lambda fx, fy: bilinear(img, np.array([l + fx * (r - l)]), np.array([t + fy * (b - t)]))[0]
+    backness = np.clip((n[:, 2] + 0.15) / 0.4, 0, 1)
+    back = np.zeros((len(v), 3)); mix = np.zeros(len(v))
+    def put(k, col): back[k] = col if np.ndim(col) == 1 else col[k]; mix[k] = np.maximum(mix[k], backness[k])
     if name == 'kid':
-        hood = at(0.5, 0.03); pack = np.array([0.55, 0.56, 0.6])
-        k = y > j['neck'] + 0.02; C[k] = C[k] * (1 - back[k, None]) + hood * back[k, None]
-        k = (z > 0.1) & (y > j['waist'] - 0.14) & (y < j['shoulderY'] + 0.02) & (ax < 0.24) & (arm < 0.5); C[k] = C[k] * (1 - back[k, None]) + pack * back[k, None]
+        put(y > j['neck'] + 0.02, at(0.5, 0.03))
+        put((z > 0.1) & (y > j['waist'] - 0.14) & (y < j['shoulderY'] + 0.02) & (ax < 0.24) & (arm < 0.5), np.array([0.55, 0.56, 0.6]))
     elif name == 'runner':
-        hair = at(0.5, 0.04); strap = np.array([0.08, 0.08, 0.09])
-        k = y > j['neck'] + 0.02; C[k] = C[k] * (1 - back[k, None]) + hair * back[k, None]
-        jacket = at(0.22, 0.47)   # the open front shows a black top and zip; the back is all puffer
-        k = (arm < 0.5) & (y > j['waist'] - 0.16) & (y <= j['neck'] + 0.02); C[k] = C[k] * (1 - back[k, None]) + jacket * back[k, None]
+        put(y > j['neck'] + 0.02, at(0.5, 0.04))
+        put((arm < 0.5) & (y > j['waist'] - 0.16) & (y <= j['neck'] + 0.02), at(0.22, 0.47))
     else:
-        skin = at(0.5, 0.3); mohawk = at(0.5, 0.06)
-        k = y > j['neck'] + 0.02; tgt = np.where(((y > j['neck'] + 0.32) | ((y > j['neck'] + 0.24) & (ax < 0.07)))[k, None], mohawk, skin)
-        C[k] = C[k] * (1 - back[k, None]) + tgt * back[k, None]
-        vest = at(0.3, 0.47)      # the open vest shows his chest at the front; the back is all vest
-        k = (arm < 0.5) & (y > j['crotch'] + 0.16) & (y <= j['neck'] - 0.02); C[k] = C[k] * (1 - back[k, None]) + vest * back[k, None]
-    return np.clip(C, 0, 1)
-def pack(name):
-    m, jp, idx, wt, col = build(name); v = m.vertices.astype(np.float32); nrm = (m.vertex_normals * 127).round().astype(np.int8)
-    c8 = (np.power(col, 2.2) * 255).round().astype(np.uint8)   # three.js reads vertex colours as linear
-    si = idx.astype(np.uint8); sw = (wt * 255).round().astype(np.uint8); si = idx.astype(np.uint8); sw = (wt * 255).round().astype(np.uint8)
+        tgt = np.where(((y > j['neck'] + 0.32) | ((y > j['neck'] + 0.24) & (ax < 0.07)))[:, None], at(0.5, 0.06), at(0.5, 0.3))
+        put(y > j['neck'] + 0.02, tgt)
+        put((arm < 0.5) & (y > j['crotch'] + 0.16) & (y <= j['neck'] - 0.02), at(0.3, 0.47))
+    return uv, back, mix
+def pack(name, tag, budget):
+    m, jp, idx, wt, uv, back, mix = build(name, budget); v = m.vertices.astype(np.float32); nrm = (m.vertex_normals * 127).round().astype(np.int8)
+    uv16 = (np.clip(uv, 0, 1) * 65535).round().astype(np.uint16)
+    p8 = np.c_[(np.power(np.clip(back, 0, 1), 2.2) * 255).round(), (mix * 255).round()].astype(np.uint8)   # linear colour + blend
+    si = idx.astype(np.uint8); sw = (wt * 255).round().astype(np.uint8)
     fi = m.faces.astype(np.uint16 if len(v) < 65535 else np.uint32)
-    parts = [v.tobytes(), nrm.tobytes(), c8.tobytes(), si.tobytes(), sw.tobytes(), fi.tobytes()]
-    off, o = [], 0
-    for p in parts: off.append(o); o += len(p); pad = (-o) % 4; parts[parts.index(p)] = p + b'\0' * pad; o += pad
-    open(f'/tmp/rig/out/{name}.bin', 'wb').write(b''.join(parts))
-    return { 'file': f'{name}.bin', 'verts': len(v), 'tris': len(fi), 'index32': fi.dtype == np.uint32, 'offsets': off,
-             'bones': [{ 'name': b, 'parent': PARENT[i], 'pos': jp[b] } for i, b in enumerate(BONES)], 'height': float(v[:, 1].max()) }
+    parts = [v.tobytes(), nrm.tobytes(), uv16.tobytes(), p8.tobytes(), si.tobytes(), sw.tobytes(), fi.tobytes()]
+    out, off, o = b'', [], 0
+    for p in parts:
+        p = p + b'\0' * ((-len(p)) % 4); off.append(o); out += p; o += len(p)
+    open(f'/tmp/rig/out/{name}_{tag}.bin', 'wb').write(out)
+    return { 'file': f'{name}_{tag}.bin', 'verts': len(v), 'tris': len(fi), 'index32': fi.dtype == np.uint32, 'offsets': off }, jp
+def texture(name):
+    from PIL import Image
+    img, _, _ = concept(name)   # background filled with the nearest character colour, so edges never pick up grey
+    Image.fromarray((img * 255).astype(np.uint8)).save(f'/tmp/rig/out/{name}.jpg', quality=90)
 if __name__ == '__main__':
     import os; os.makedirs('/tmp/rig/out', exist_ok=True)
-    meta = { k: pack(k) for k in ['kid', 'runner', 'punk'] }
+    for f in os.listdir('/tmp/rig/out'): os.remove('/tmp/rig/out/' + f)
+    meta = {}
+    for k, lo in [('kid', 12000), ('punk', 12000), ('runner', None)]:
+        hi, jp = pack(k, 'hi', None); e = { 'hi': hi, 'texture': f'{k}.jpg', 'bones': [{ 'name': b, 'parent': PARENT[i], 'pos': jp[b] } for i, b in enumerate(BONES)] }
+        if lo: e['lo'] = pack(k, 'lo', lo)[0]
+        texture(k); meta[k] = e
     json.dump(meta, open('/tmp/rig/out/characters.json', 'w'), indent=1)
-    for k, mm in meta.items(): print(k, mm['verts'], 'verts', mm['tris'], 'tris', os.path.getsize(f'/tmp/rig/out/{k}.bin') // 1024, 'KB')
+    for f in sorted(os.listdir('/tmp/rig/out')): print(f, os.path.getsize('/tmp/rig/out/' + f) // 1024, 'KB')
+    for k in meta: print(k, meta[k]['hi']['tris'], 'tris', meta[k].get('lo', {}).get('tris'))
