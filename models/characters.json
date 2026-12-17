@@ -1,17 +1,21 @@
 {
  "kid": {
-  "file": "kid.bin",
-  "verts": 4409,
-  "tris": 9000,
-  "index32": false,
-  "offsets": [
-   0,
-   52908,
-   66136,
-   79364,
-   97000,
-   114636
-  ],
+  "hi": {
+   "file": "kid_hi.bin",
+   "verts": 24825,
+   "tris": 49842,
+   "index32": false,
+   "offsets": [
+    0,
+    297900,
+    372376,
+    471676,
+    570976,
+    670276,
+    769576
+   ]
+  },
+  "texture": "kid.jpg",
   "bones": [
    {
     "name": "hips",
@@ -113,137 +117,39 @@
     ]
    }
   ],
-  "height": 1.6201987266540527
- },
- "runner": {
-  "file": "runner.bin",
-  "verts": 10962,
-  "tris": 21999,
-  "index32": false,
-  "offsets": [
-   0,
-   131544,
-   164432,
-   197320,
-   241168,
-   285016
-  ],
-  "bones": [
-   {
-    "name": "hips",
-    "parent": -1,
-    "pos": [
-     0,
-     0.5700000000000001,
-     0
-    ]
-   },
-   {
-    "name": "chest",
-    "parent": 0,
-    "pos": [
-     0,
-     0.75,
-     0
-    ]
-   },
-   {
-    "name": "head",
-    "parent": 1,
-    "pos": [
-     0,
-     1.12,
-     0
-    ]
-   },
-   {
-    "name": "upperArm.L",
-    "parent": 1,
-    "pos": [
-     0.3,
-     0.97,
-     0
-    ]
-   },
-   {
-    "name": "foreArm.L",
-    "parent": 3,
-    "pos": [
-     0.39,
-     0.79,
-     0
-    ]
-   },
-   {
-    "name": "upperArm.R",
-    "parent": 1,
-    "pos": [
-     -0.3,
-     0.97,
-     0
-    ]
-   },
-   {
-    "name": "foreArm.R",
-    "parent": 5,
-    "pos": [
-     -0.39,
-     0.79,
-     0
-    ]
-   },
-   {
-    "name": "thigh.L",
-    "parent": 0,
-    "pos": [
-     0.135,
-     0.53,
-     0
-    ]
-   },
-   {
-    "name": "shin.L",
-    "parent": 7,
-    "pos": [
-     0.135,
-     0.3,
-     0
-    ]
-   },
-   {
-    "name": "thigh.R",
-    "parent": 0,
-    "pos": [
-     -0.135,
-     0.53,
-     0
-    ]
-   },
-   {
-    "name": "shin.R",
-    "parent": 9,
-    "pos": [
-     -0.135,
-     0.3,
-     0
-    ]
-   }
-  ],
-  "height": 1.7793821096420288
+  "lo": {
+   "file": "kid_lo.bin",
+   "verts": 5905,
+   "tris": 11998,
+   "index32": false,
+   "offsets": [
+    0,
+    70860,
+    88576,
+    112196,
+    135816,
+    159436,
+    183056
+   ]
+  }
  },
  "punk": {
-  "file": "punk.bin",
-  "verts": 4485,
-  "tris": 9000,
-  "index32": false,
-  "offsets": [
-   0,
-   53820,
-   67276,
-   80732,
-   98672,
-   116612
-  ],
+  "hi": {
+   "file": "punk_hi.bin",
+   "verts": 24929,
+   "tris": 49890,
+   "index32": false,
+   "offsets": [
+    0,
+    299148,
+    373936,
+    473652,
+    573368,
+    673084,
+    772800
+   ]
+  },
+  "texture": "punk.jpg",
   "bones": [
    {
     "name": "hips",
@@ -345,6 +251,139 @@
     ]
    }
   ],
-  "height": 1.8490149974822998
+  "lo": {
+   "file": "punk_lo.bin",
+   "verts": 5984,
+   "tris": 12000,
+   "index32": false,
+   "offsets": [
+    0,
+    71808,
+    89760,
+    113696,
+    137632,
+    161568,
+    185504
+   ]
+  }
+ },
+ "runner": {
+  "hi": {
+   "file": "runner_hi.bin",
+   "verts": 24904,
+   "tris": 49881,
+   "index32": false,
+   "offsets": [
+    0,
+    298848,
+    373560,
+    473176,
+    572792,
+    672408,
+    772024
+   ]
+  },
+  "texture": "runner.jpg",
+  "bones": [
+   {
+    "name": "hips",
+    "parent": -1,
+    "pos": [
+     0,
+     0.5700000000000001,
+     0
+    ]
+   },
+   {
+    "name": "chest",
+    "parent": 0,
+    "pos": [
+     0,
+     0.75,
+     0
+    ]
+   },
+   {
+    "name": "head",
+    "parent": 1,
+    "pos": [
+     0,
+     1.12,
+     0
+    ]
+   },
+   {
+    "name": "upperArm.L",
+    "parent": 1,
+    "pos": [
+     0.3,
+     0.97,
+     0
+    ]
+   },
+   {
+    "name": "foreArm.L",
+    "parent": 3,
+    "pos": [
+     0.39,
+     0.79,
+     0
+    ]
+   },
+   {
+    "name": "upperArm.R",
+    "parent": 1,
+    "pos": [
+     -0.3,
+     0.97,
+     0
+    ]
+   },
+   {
+    "name": "foreArm.R",
+    "parent": 5,
+    "pos": [
+     -0.39,
+     0.79,
+     0
+    ]
+   },
+   {
+    "name": "thigh.L",
+    "parent": 0,
+    "pos": [
+     0.135,
+     0.53,
+     0
+    ]
+   },
+   {
+    "name": "shin.L",
+    "parent": 7,
+    "pos": [
+     0.135,
+     0.3,
+     0
+    ]
+   },
+   {
+    "name": "thigh.R",
+    "parent": 0,
+    "pos": [
+     -0.135,
+     0.53,
+     0
+    ]
+   },
+   {
+    "name": "shin.R",
+    "parent": 9,
+    "pos": [
+     -0.135,
+     0.3,
+     0
+    ]
+   }
+  ]
  }
 }
