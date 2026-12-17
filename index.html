@@ -878,7 +878,8 @@ function initGL(){
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, 0.3, 200);
   scene.fog = new T.Fog(0x22103f, 45, 68);
   scene.add(new T.HemisphereLight(0x9d8cff, 0x1a0d33, 1.6));
-  const sun = new T.DirectionalLight(0xffc49a, 1.4); sun.position.set(0.3, 1, -1.2); scene.add(sun);   // warm light from the stage ahead
+  const sun = new T.DirectionalLight(0xffc49a, 1.4); sun.position.set(0.3, 1, -1.2); scene.add(sun);   // warm light from the stage ahead: a rim on the characters
+  const key = new T.DirectionalLight(0xfff4ea, 1.25); key.position.set(-0.5, 0.9, 1); scene.add(key);   // soft key from the camera side, so faces read
   const geo = {
     body: new T.CapsuleGeometry(0.24, 0.62, 4, 10), head: new T.SphereGeometry(0.16, 14, 10), limb: new T.CapsuleGeometry(0.075, 0.42, 3, 8),
     leg: new T.CapsuleGeometry(0.09, 0.42, 3, 8), hand: new T.SphereGeometry(0.075, 8, 6), shadow: new T.CircleGeometry(0.42, 18),
@@ -888,31 +889,111 @@ function initGL(){
   const shadowMat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false });
   R = { renderer, scene, camera, geo, shadowMat, path: null, world: null, pool: [], v: new T.Vector3(), v2: new T.Vector3() };
 
-  // crowd on the track: a pool of people reused for whoever is in view
-  for (let i = 0; i < 140; i++){
-    const mat = new T.MeshLambertMaterial({ color: 0x4db2ff, transparent: true }), hand = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true });
-    const grp = new T.Group(), body = new T.Mesh(geo.body, mat), head = new T.Mesh(geo.head, mat);
-    body.position.y = 0.98; head.position.y = 1.66; grp.add(body, head);
-    for (const sx of [-1, 1]){ const leg = new T.Mesh(geo.leg, mat); leg.position.set(0.11 * sx, 0.3, 0); grp.add(leg); }
-    const arms = [-1, 1].map(sx => { const piv = new T.Group(), arm = new T.Mesh(geo.limb, mat); piv.position.set(0.27 * sx, 1.36, 0); arm.position.y = 0.25; piv.add(arm); grp.add(piv); return piv; });
-    const palm = new T.Mesh(geo.hand, hand); palm.position.y = 0.52; arms[1].add(palm);
-    const sh = new T.Mesh(geo.shadow, shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; grp.add(sh);
-    grp.visible = false; scene.add(grp);
-    R.pool.push({ grp, body, mat, hand, arms, palm });
+  /* ---------- characters: chunky designer-toy style ----------
+     big heads, short bodies, chunky shoes, soft matte plastic. Everything faces -z (towards the camera once placed) */
+  const toyMat = (c, o) => new T.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.62, metalness: 0 }, o || {}));
+  const part = (g, m, x, y, z, sx, sy, sz, parent) => { const me = new T.Mesh(g, m); me.position.set(x, y, z); if (sx !== undefined) me.scale.set(sx, sy, sz); (parent || null) && parent.add(me); return me; };
+  const TG = {
+    ball: new T.SphereGeometry(1, 20, 14), ballLo: new T.SphereGeometry(1, 12, 8), cap: (r, l) => new T.CapsuleGeometry(r, l, 4, 12),
+    box: new T.BoxGeometry(1, 1, 1), cone: new T.ConeGeometry(1, 1, 7), ring: new T.TorusGeometry(1, 0.2, 8, 20), thin: new T.TorusGeometry(1, 0.07, 6, 28), cyl: new T.CylinderGeometry(1, 1, 1, 18),
+    disc: new T.CircleGeometry(1, 28),
+    hood: new T.SphereGeometry(1, 22, 14, Math.PI * 1.5 + 0.95, Math.PI * 2 - 1.9, 0, Math.PI * 0.78),   // open at the front (-z) for the face
+  };
+  const G2 = { kidBody: TG.cap(0.25, 0.26), kidSleeve: TG.cap(0.085, 0.3), kidLeg: TG.cap(0.095, 0.22), punkBody: TG.cap(0.3, 0.2), punkArm: TG.cap(0.1, 0.3), punkLeg: TG.cap(0.11, 0.16),
+    runBody: TG.cap(0.27, 0.24), runSleeve: TG.cap(0.1, 0.3), runLeg: TG.cap(0.1, 0.34) };
+  // camo for the red crowd's shorts: hot pink, red and acid green blobs
+  const camo = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.fillStyle = '#ff2d55'; x.fillRect(0, 0, 256, 256);
+    const rr = rng(7); for (const col of ['#ff5fa2', '#b8ff3d', '#ff8a3d', '#c21f4a']) for (let i = 0; i < 9; i++){ x.fillStyle = col; x.beginPath(); x.ellipse(rr() * 256, rr() * 256, 14 + rr() * 26, 9 + rr() * 16, rr() * 3, 0, 7); x.fill(); }
+    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.repeat.set(1.5, 1); return tx; })();
+
+  // BLUE: someone to high-five. A small kid in an oversized hoodie, hood up, round glasses, cargo pants, chunky boots, one hand up
+  function makeKid(mats){
+    const m = { hoodie: toyMat(0x3fa0ff, { emissive: 0x0b2a4a }), hoodIn: toyMat(0x1e5fae, { side: T.DoubleSide }), skin: toyMat(0xf2c7a2), hair: toyMat(0x2a1d1a),
+      frame: toyMat(0x1b1b22, { roughness: 0.4 }), lens: toyMat(0xdde8f4, { roughness: 0.15, emissive: 0x334455 }), pants: toyMat(0x5f6b3c), boot: toyMat(0x2b2422), sole: toyMat(0xd9b27c),
+      pack: toyMat(0x3a3f4a), palm: toyMat(0xffffff, { emissive: 0x8899aa }) };
+    Object.values(m).forEach(x => mats.push(x));
+    const g = new T.Group();
+    for (const sx of [-1, 1]){
+      part(G2.kidLeg, m.pants, 0.11 * sx, 0.34, 0, 1.15, 1, 1.15, g);
+      part(TG.box, m.boot, 0.11 * sx, 0.11, -0.04, 0.2, 0.17, 0.3, g); part(TG.box, m.sole, 0.11 * sx, 0.025, -0.04, 0.21, 0.05, 0.31, g);
+    }
+    part(G2.kidBody, m.hoodie, 0, 0.82, 0, 1.12, 1, 1, g);
+    part(TG.box, m.pack, 0, 0.86, 0.24, 0.34, 0.38, 0.14, g);
+    part(TG.ball, m.skin, 0, 1.33, -0.03, 0.27, 0.27, 0.26, g);
+    part(TG.ball, m.hair, 0, 1.5, -0.06, 0.24, 0.12, 0.2, g);   // fringe under the hood
+    const hood = part(TG.hood, m.hoodie, 0, 1.36, 0.02, 0.34, 0.34, 0.33, g); part(TG.hood, m.hoodIn, 0, 1.36, 0.02, 0.325, 0.325, 0.315, g);
+    for (const sx of [-1, 1]){ const f = part(TG.ring, m.frame, 0.095 * sx, 1.32, -0.27, 0.075, 0.075, 0.075, g); part(TG.cyl, m.lens, 0.095 * sx, 1.32, -0.27, 0.07, 0.01, 0.07, g).rotation.x = Math.PI / 2; }
+    const arms = [-1, 1].map(sx => { const piv = new T.Group(); piv.position.set(0.3 * sx, 1.0, 0); part(G2.kidSleeve, m.hoodie, 0, 0.22, 0, 1, 1, 1, piv); g.add(piv); return piv; });
+    const palm = part(TG.ball, m.palm, 0, 0.47, 0, 0.11, 0.11, 0.08, arms[1]);   // the hand up: a big bright palm you can spot from far off
+    part(TG.ball, m.skin, 0, 0.45, 0, 0.075, 0.075, 0.075, arms[0]);
+    return { g, arms, palm, hood };
   }
 
-  // the runner, seen from behind; the SNDR shoes are the only orange on the track
-  const white = new T.MeshLambertMaterial({ color: 0xf4efe6, emissive: 0x6e6878 }), dark = new T.MeshLambertMaterial({ color: 0x2a2350 });
-  const shoeMat = new T.MeshLambertMaterial({ color: 0xff7a1a, emissive: 0xff5a00, emissiveIntensity: 0.55 }), sole = new T.MeshBasicMaterial({ color: 0xffffff });
+  // RED: won't budge. A stocky grey bruiser with a neon mohawk, glowing eyes, red camo shorts and vest, chunky sneakers, arms out
+  function makePunk(mats){
+    const m = { skin: toyMat(0x7a6e72), dark: toyMat(0x3a3537), vest: toyMat(0xff3448, { emissive: 0x4a0c14 }), shorts: toyMat(0xffffff, { map: camo, emissive: 0x3a0a14 }),
+      mohawk: toyMat(0xb8ff3d, { emissive: 0x3d6a00 }), eye: toyMat(0xc6ff4a, { emissive: 0x9cff1a, emissiveIntensity: 1.2 }), teeth: toyMat(0xf4efe0),
+      shoe: toyMat(0xff3d7f, { emissive: 0x3a0a1e }), sole: toyMat(0xf4f4f4), band: toyMat(0x2ee6c8, { emissive: 0x0a4a40 }) };
+    Object.values(m).forEach(x => mats.push(x));
+    const g = new T.Group();
+    for (const sx of [-1, 1]){
+      part(G2.punkLeg, m.skin, 0.15 * sx, 0.36, 0, 1, 1, 1, g);
+      part(TG.box, m.shoe, 0.15 * sx, 0.13, -0.05, 0.27, 0.19, 0.4, g); part(TG.box, m.sole, 0.15 * sx, 0.03, -0.05, 0.28, 0.07, 0.41, g);
+    }
+    part(TG.cyl, m.shorts, 0, 0.6, 0, 0.36, 0.32, 0.3, g);
+    part(G2.punkBody, m.skin, 0, 1.0, 0, 1.12, 1, 0.92, g);
+    part(G2.punkBody, m.vest, 0, 1.02, 0.01, 1.22, 0.95, 1.02, g);   // a big red hooded vest: the colour you read from far off
+    const head = new T.Group(); head.position.set(0, 1.5, 0); g.add(head);
+    part(TG.ball, m.skin, 0, 0, 0, 0.31, 0.29, 0.29, head);
+    part(TG.ball, m.skin, 0, -0.12, -0.04, 0.27, 0.16, 0.25, head);   // heavy jaw
+    part(TG.box, m.dark, 0, 0.08, -0.25, 0.36, 0.06, 0.08, head).rotation.x = -0.25;   // brow: angry
+    for (const sx of [-1, 1]) part(TG.ball, m.eye, 0.1 * sx, 0.02, -0.255, 0.055, 0.045, 0.03, head);
+    part(TG.box, m.teeth, 0, -0.15, -0.27, 0.2, 0.045, 0.03, head);
+    for (let i = 0; i < 6; i++){ const c = part(TG.cone, m.mohawk, 0, 0.27 + 0.02 * Math.sin(i), -0.2 + i * 0.085, 0.07, 0.26 - Math.abs(i - 2) * 0.025, 0.05, head); c.rotation.x = 0.35 + i * 0.12; }
+    const arms = [-1, 1].map(sx => { const piv = new T.Group(); piv.position.set(0.38 * sx, 1.18, 0); part(G2.punkArm, m.skin, 0, 0.26, 0, 1, 1, 1, piv);
+      part(TG.ring, m.band, 0, 0.38, 0, 0.1, 0.1, 0.2, piv).rotation.x = Math.PI / 2; part(TG.ball, m.skin, 0, 0.53, 0, 0.11, 0.11, 0.11, piv); g.add(piv); return piv; });
+    // a red glow on the ground under them, so they read as 'keep out' even in a crowd
+    const disc = new T.Mesh(TG.disc, new T.MeshBasicMaterial({ color: 0xff2d45, transparent: true, opacity: 0.35, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.025; disc.scale.setScalar(0.62); g.add(disc);
+    return { g, arms, head, disc };
+  }
+
+  // crowd on the track: a pool of people reused for whoever is in view; each slot holds both kinds and shows one
+  for (let i = 0; i < 140; i++){
+    const mats = [], grp = new T.Group(), kid = makeKid(mats), punk = makePunk(mats);
+    grp.add(kid.g, punk.g);
+    const sh = new T.Mesh(geo.shadow, shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; grp.add(sh);
+    grp.visible = false; scene.add(grp);
+    R.pool.push({ grp, kid, punk, mats, palm: kid.palm });
+  }
+
+  // the runner, seen from behind: spiky silver hair, goggles strap and mask, a quilted white puffer with SNDR on the back,
+  // black joggers, and chunky white sneakers on bright SNDR-orange soles (still the only orange on the track besides power-ups)
+  const rm = { puff: toyMat(0xf3eee6, { emissive: 0x3a3640 }), quilt: toyMat(0xd9d2c6), pants: toyMat(0x1d1b24), skin: toyMat(0xf0c39c), hair: toyMat(0xeef2f6, { emissive: 0x4a4f58 }),
+    mask: toyMat(0x141217, { roughness: 0.45 }), shoe: toyMat(0xffffff, { emissive: 0x555560 }), sole: toyMat(0xff7a1a, { emissive: 0xff5a00, emissiveIntensity: 0.7 }), glove: toyMat(0x141217) };
   const runner = new T.Group(), body = new T.Group(); runner.add(body); runner.rotation.order = 'YXZ';
-  const torso = new T.Mesh(geo.torso, white); torso.position.y = 1.22; body.add(torso);
-  const head = new T.Mesh(geo.head, white); head.scale.setScalar(1.06); head.position.y = 1.76; body.add(head);
-  const cap = new T.Mesh(geo.cap, dark); cap.position.y = 1.78; cap.rotation.x = 0.25; body.add(cap);
-  const logo = new T.Mesh(new T.PlaneGeometry(0.4, 0.15), new T.MeshBasicMaterial({ map: labelTexture('SNDR', null, '#ff7a1a', 256, 96), transparent: true }));
-  logo.position.set(0, 1.32, 0.3); logo.rotation.x = -0.75; body.add(logo);   // tipped up so it reads from the camera above
-  const legs = [-1, 1].map(sx => { const piv = new T.Group(), leg = new T.Mesh(geo.runLeg, white), shoe = new T.Mesh(geo.shoe, shoeMat), so = new T.Mesh(new T.BoxGeometry(0.2, 0.035, 0.35), sole);
-    piv.position.set(0.12 * sx, 0.9, 0); leg.position.y = -0.38; shoe.position.set(0, -0.8, -0.05); so.position.set(0, -0.865, -0.05); piv.add(leg, shoe, so); body.add(piv); return piv; });
-  const runArms = [-1, 1].map(sx => { const piv = new T.Group(), arm = new T.Mesh(geo.limb, white); piv.position.set(0.31 * sx, 1.5, 0); arm.position.y = -0.26; piv.add(arm); piv.rotation.z = 0.12 * sx; body.add(piv); return piv; });
+  part(G2.runBody, rm.puff, 0, 1.0, 0, 1.14, 1, 1.04, body);
+  for (const [y, r] of [[0.9, 1.09], [1.08, 1.06]]) part(TG.thin, rm.quilt, 0, y, 0, 0.29 * r, 0.27 * r, 0.4, body).rotation.x = Math.PI / 2;   // puffer quilting seams
+  part(TG.ball, rm.puff, 0, 1.3, 0.02, 0.24, 0.1, 0.22, body);   // big collar
+  const rhead = new T.Group(); rhead.position.set(0, 1.55, 0); body.add(rhead);
+  part(TG.ball, rm.skin, 0, 0, 0, 0.26, 0.26, 0.25, rhead);
+  part(TG.ball, rm.mask, 0, -0.08, -0.06, 0.24, 0.15, 0.22, rhead);   // face mask
+  part(TG.thin, rm.mask, 0, -0.01, 0, 0.262, 0.262, 0.6, rhead).rotation.x = Math.PI / 2;   // goggles strap round the head
+  part(TG.ball, rm.hair, 0, 0.07, 0.02, 0.272, 0.22, 0.265, rhead);   // silver hair over the top of the head
+  const up = new T.Vector3(0, 1, 0), dir = new T.Vector3();
+  for (let i = 0; i < 13; i++){   // big spikes, swept up and back so they read from behind and above
+    const a = i * 2.4, rr = 0.06 + 0.13 * Math.sqrt((i + 0.5) / 13), x = Math.cos(a) * rr, z = Math.sin(a) * rr * 0.9 + 0.04;
+    const sp = part(TG.cone, rm.hair, x, 0.2 - rr * 0.35, z, 0.07, 0.36, 0.07, rhead);
+    dir.set(x * 2.2, 1, z * 2 + 0.55).normalize(); sp.quaternion.setFromUnitVectors(up, dir); sp.translateY(0.12);
+  }
+  const logo = new T.Mesh(new T.PlaneGeometry(0.5, 0.19), new T.MeshBasicMaterial({ map: labelTexture('SNDR', null, '#ff7a1a', 256, 96), transparent: true }));
+  logo.position.set(0, 1.0, 0.315); logo.rotation.x = -0.45; logo.renderOrder = 3; body.add(logo);   // on the back, tipped up so it reads from the camera above
+  const legs = [-1, 1].map(sx => { const piv = new T.Group(); piv.position.set(0.12 * sx, 0.68, 0);
+    part(G2.runLeg, rm.pants, 0, -0.3, 0, 1, 1, 1, piv);
+    part(TG.box, rm.shoe, 0, -0.55, -0.05, 0.22, 0.16, 0.36, piv); part(TG.box, rm.sole, 0, -0.645, -0.05, 0.24, 0.07, 0.38, piv);
+    part(TG.box, rm.sole, 0, -0.53, 0.13, 0.12, 0.1, 0.04, piv);   // orange heel tab
+    body.add(piv); return piv; });
+  const runArms = [-1, 1].map(sx => { const piv = new T.Group(); piv.position.set(0.34 * sx, 1.18, 0); part(G2.runSleeve, rm.puff, 0, -0.22, 0, 1.15, 1, 1.15, piv); part(TG.ball, rm.glove, 0, -0.47, 0, 0.09, 0.09, 0.09, piv); piv.rotation.z = 0.14 * sx; body.add(piv); return piv; });
   const rsh = new T.Mesh(geo.shadow, shadowMat); rsh.rotation.x = -Math.PI / 2; rsh.position.y = 0.02; rsh.scale.set(0.8, 0.6, 1); runner.add(rsh);
   scene.add(runner); Object.assign(R, { runner, runBody: body, legs, runArms });
 
@@ -1093,15 +1174,18 @@ function render(){
     }
     const P = R.pool[used++], friendly = p.type === 'friendly', a = z < 0.3 ? clamp(0.25 + z / 1.6, 0, 1) : 1, pq = pathAt(path, p.z);
     P.grp.visible = true; worldAt(path, p.z, laneX(p.lane), 0, P.grp.position); P.grp.rotation.y = Math.PI - Math.atan(pq.th);
-    P.mat.color.setHex(friendly ? 0x4db2ff : 0xff4d5e); P.mat.emissive.setHex(friendly ? 0x0f3352 : 0x4a0f18); P.mat.opacity = a; P.palm.material.opacity = a;
-    P.grp.scale.set(friendly ? 1 : 1.32, 1, friendly ? 1 : 1.12); P.palm.visible = friendly;
-    if (friendly){ const wave = Math.sin(t * 7 + p.phase) * 0.18; P.arms[1].rotation.z = -0.36 + wave; P.arms[0].rotation.z = 2.84;
-      P.grp.position.y += Math.abs(Math.sin(t * Math.PI * S.track.bpm / 60 + p.phase)) * 0.12; }
-    else { P.arms[1].rotation.z = -2.5; P.arms[0].rotation.z = 2.5; }
+    P.kid.g.visible = friendly; P.punk.g.visible = !friendly;
+    const setFade = v => { for (const m of P.mats){ m.opacity = v; m.transparent = v < 0.999; } }; setFade(a);
+    const beat = t * Math.PI * S.track.bpm / 60 + p.phase;
+    if (friendly){ const wave = Math.sin(t * 7 + p.phase) * 0.18; P.kid.arms[1].rotation.z = -0.36 + wave; P.kid.arms[0].rotation.z = 2.84;
+      P.grp.position.y += Math.abs(Math.sin(beat)) * 0.12; }
+    else {   // arms out, rocking side to side and nodding to the beat
+      const sway = Math.sin(beat) * 0.12; P.punk.arms[1].rotation.z = -2.15 + sway; P.punk.arms[0].rotation.z = 2.15 + sway;
+      P.punk.g.rotation.z = sway * 0.4; P.punk.head.rotation.x = Math.abs(Math.sin(beat)) * 0.18; P.punk.disc.material.opacity = 0.3 * a * (0.8 + 0.4 * S.beatPulse); }
     P.grp.rotation.z = 0;
     if (p.fly !== undefined){   // knocked away by the shockwave: thrown sideways and up, spinning, fading out
       const k = p.fly / 0.9; worldAt(path, p.z + k * 3, laneX(p.lane) + p.flyDir * k * 9, Math.sin(Math.min(1, k * 1.3) * Math.PI) * 2.4 + k * 1.5, P.grp.position);
-      P.grp.rotation.z = -p.flyDir * k * 5; P.mat.opacity = P.palm.material.opacity = Math.max(0, 1 - k * k);
+      P.grp.rotation.z = -p.flyDir * k * 5; setFade(Math.max(0, 1 - k * k));
     }
   }
   for (let i = used; i < R.pool.length; i++) R.pool[i].grp.visible = false;
