@@ -1175,7 +1175,8 @@ function render(){
     const P = R.pool[used++], friendly = p.type === 'friendly', a = z < 0.3 ? clamp(0.25 + z / 1.6, 0, 1) : 1, pq = pathAt(path, p.z);
     P.grp.visible = true; worldAt(path, p.z, laneX(p.lane), 0, P.grp.position); P.grp.rotation.y = Math.PI - Math.atan(pq.th);
     P.kid.g.visible = friendly; P.punk.g.visible = !friendly;
-    const setFade = v => { for (const m of P.mats){ m.opacity = v; m.transparent = v < 0.999; } }; setFade(a);
+    // fade out once passed, so they never block the runner. Switching a material to transparent needs a shader refresh in three.js
+    const setFade = v => { const tr = v < 0.999; for (const m of P.mats){ m.opacity = v; if (m.transparent !== tr){ m.transparent = tr; m.needsUpdate = true; } } }; setFade(a);
     const beat = t * Math.PI * S.track.bpm / 60 + p.phase;
     if (friendly){ const wave = Math.sin(t * 7 + p.phase) * 0.18; P.kid.arms[1].rotation.z = -0.36 + wave; P.kid.arms[0].rotation.z = 2.84;
       P.grp.position.y += Math.abs(Math.sin(beat)) * 0.12; }
