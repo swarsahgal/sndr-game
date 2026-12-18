@@ -387,7 +387,7 @@ function buildCourse(track){
   evs.forEach(v => { v.z = path.distAt(v.t); v.e = eAt(v.t); v.bpm = bpm; });
   const c = placeCrowd(evs, r, level, beatOf, t => path.distAt(t));
   addPowerUps(c.people, dropTimes, dropEnds, path, r);
-  return { people: c.people, friendlyTotal: c.friendlyTotal, drops, path, notes: tl.notes || null, events: evs.length };
+  return { people: c.people, friendlyTotal: c.friendlyTotal, drops, choruses: dropTimes.map((t, i) => [t, dropEnds[i]]), path, notes: tl.notes || null, events: evs.length };
 }
 
 /* ---------- audio-reactive spawning ----------
@@ -612,7 +612,7 @@ function resetRun(track){
   Sound.stopSong();
   Object.assign(S, {
     mode: 'run', paused: false, resumeAt: 0, track, people: course.people, friendlyTotal: course.friendlyTotal,
-    song, path: course.path, notes: course.notes, courseMeters: course.path.total, drops: course.drops, dropI: 0, vibe: track.energy,
+    song, path: course.path, notes: course.notes, courseMeters: course.path.total, drops: course.drops, choruses: course.choruses, dropI: 0, vibe: track.energy,
     dist: 0, time: 0, stumble: 0,
     lane: 1, x: 0, tx: 0, score: 0, streak: 0, bestStreak: 0, highFives: 0, bumps: 0, cleanLanes: 0,
     air: 0, airDur: 0, airH: 0, stacks: 0, field: 0, fieldDur: 0, waveR: 0, wave: null, flung: [], repelled: 0, powers: 0,
@@ -1106,33 +1106,313 @@ function initGL(){
   R.zoom = 0.5;
   resize();
 }
-import(THREE_URL).then(mod => { THREE = mod; initGL(); loadModels(); }).catch(() => { glFailed = true; });
+import(THREE_URL).then(mod => { THREE = mod; initGL(); loadModels(); loadEnv(); }).catch(() => { glFailed = true; });
+
+// Environment props: one shared geometry per prop, drawn many times with InstancedMesh.
+function propGeometry(T, meta, buf){
+  const o = meta.offsets, n = meta.verts, g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(buf, o[0], n * 3), 3));
+  g.setAttribute('normal', new T.BufferAttribute(new Int8Array(buf, o[1], n * 3), 3, true));
+  g.setAttribute('uv', new T.BufferAttribute(new Uint16Array(buf, o[2], n * 2), 2, true));
+  g.setAttribute('paint', new T.BufferAttribute(new Uint8Array(buf, o[3], n * 4), 4, true));
+  g.setIndex(new T.BufferAttribute(meta.index32 ? new Uint32Array(buf, o[4], meta.tris * 3) : new Uint16Array(buf, o[4], meta.tris * 3), 1));
+  g.computeBoundingSphere(); return g;
+}
+// the reference render as the colour, the prop's average colour on the sides the render can't see, and an optional glow
+// mask (the shard veins, the portal's rim) whose colour and strength the music drives
+function propMaterial(T, map, glow, opts){
+  const m = new T.MeshStandardMaterial(Object.assign({ map, roughness: 0.58, metalness: 0 }, glow ? { emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 1 } : {}, opts || {}));
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute vec4 paint;\nvarying vec4 vPaint;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPaint = paint;');
+    sh.fragmentShader = 'varying vec4 vPaint;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      '#ifdef USE_MAP\nvec4 sampledDiffuseColor = texture2D( map, vMapUv );\ndiffuseColor.rgb *= mix( sampledDiffuseColor.rgb, vPaint.rgb, vPaint.a );\n#endif');
+  };
+  m.customProgramCacheKey = () => 'sndr-prop';
+  return withFade(m);
+}
+// lets each copy in an InstancedMesh fade away (iFade 1 = solid, 0 = gone)
+function withFade(m){
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r);
+    sh.vertexShader = 'attribute float iFade;\nvarying float vFade;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = iFade;');
+    sh.fragmentShader = 'varying float vFade;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\n  if (vFade < 0.01) discard;')
+      .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n  diffuseColor.a *= vFade;');
+  };
+  m.transparent = true; m.depthWrite = true;   // a real see-through fade; solid copies still write depth, so the hall sorts itself out
+  const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '-fade';
+  return m;
+}
+function fadeAttr(T, im, n){ const a = new T.InstancedBufferAttribute(new Float32Array(n).fill(1), 1); a.setUsage(T.DynamicDrawUsage); im.geometry.setAttribute('iFade', a); return a; }
+
+/* ---------- the hall: a ruined gothic cathedral the track runs through (models/env) ----------
+   Laid out in bays that recycle as you run: a great pointed arch over the track on every bay, a pillar at each arch foot
+   with a warm glow at its base, blue-lit windows along the walls, rubble and fallen blocks, vines. Obsidian shards float
+   round the track in formations that change with the music (a target ring in choruses, a turning spiral or two walls of
+   shards in between) and spike inward on the kicks; they glow blue in verses and red in choruses. The portal at the far end
+   burns red */
+const FLOOR = { across: 9.6, along: 7.2 };   // metres one stone tile covers (its 1152 x 864 picture)
+const HALL = { strip: { modules: 42, sx: 2.62, sy: 1.3, sz: 1.5, gap: 0.62 }, crowd: 160, bay: 7, bays: 12, ringGap: 9, rings: 9, perRing: 16, pillarLat: 7.2, archScale: 22, pillarH: 5.8, windowLat: 9.6 };
+async function loadEnv(){
+  if (!R) return;
+  try {
+    const T = THREE, base = 'models/env/', meta = await (await fetch(base + 'props.json')).json(), L = new T.TextureLoader();
+    const tex = async (f, srgb) => { const t = await L.loadAsync(base + f); if (srgb) t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; };
+    const E = { meta, mesh: {}, mats: {}, hist: { t: new Float32Array(256), k: new Float32Array(256), i: 0 }, kick: 0, chorus: 0, form: 1, prevForm: 1, blend: 1, lastT: 0, sect: -1, bassRef: null };
+    const stone = new T.Color(1.65, 1.5, 1.8);   // the reference stone is a light lavender grey; the renders are darker
+    const count = { pillar: HALL.bays * 2, arch: HALL.bays * 3, vines: HALL.bays, rubble: HALL.bays, block: HALL.bays * 2,
+      shard_large: HALL.rings * 6, shard_medium: HALL.rings * 5, shard_small: HALL.rings * 5, portal_ring: 1 };
+    const files = await Promise.all(Object.keys(count).map(k => { const M = meta[k];   // all at once, not one after another
+      return Promise.all([binFetch(base + M.file), tex(M.texture, true), M.glow ? tex(M.glow, false) : null]); }));
+    for (const [ki, [k, n]] of Object.entries(count).entries()){
+      const M = meta[k], [buf, map, glow] = files[ki], geo = propGeometry(T, M, buf);
+      const mat = propMaterial(T, map, glow, k.startsWith('shard') ? { emissive: 0x6a50ff, roughness: 0.35 } : k === 'portal_ring' ? { emissive: 0xff2030, fog: false } : {});
+      if (['pillar', 'arch', 'block', 'rubble'].includes(k)) mat.color.copy(stone);
+      const im = new T.InstancedMesh(geo, mat, n); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, n); R.scene.add(im);
+      E.mesh[k] = im; E.mats[k] = mat;
+    }
+    // the crowd along the sides: one-colour copies of the kid and the punk, backs to the camera, facing the portal
+    const cmat = withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 })), crowd = [];
+    for (const k of ['crowd_kid', 'crowd_punk']){ const M = meta[k], geo = propGeometry(T, M, await binFetch(base + M.file));
+      const im = new T.InstancedMesh(geo, cmat, HALL.crowd / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, HALL.crowd / 2);
+      const col = new T.Color(); for (let i = 0; i < HALL.crowd / 2; i++) im.setColorAt(i, col.setScalar(0.75 + hrnd(i, k.length) * 0.5));
+      R.scene.add(im); crowd.push(im); }
+    E.crowd = crowd; E.crowdMat = cmat;
+    // the sidelines: one continuous arcade wall each side, made of copies of the plinth module bent along the track
+    { const M = meta.plinth_strip, buf = await binFetch(base + M.file), src = propGeometry(T, M, buf), NS = HALL.strip.modules, nv = M.verts;
+      const mat = propMaterial(T, await tex(M.texture, true), await tex(M.glow, false), { emissive: 0xffa030 }); mat.color.setRGB(1.25, 1.2, 1.3);
+      const sides = [-1, 1].map(sd => {
+        const g = new T.BufferGeometry(), rep = (a, k) => { const out = new a.array.constructor(a.array.length * NS); for (let j = 0; j < NS; j++) out.set(a.array, j * a.array.length); return new T.BufferAttribute(out, k, a.normalized); };
+        g.setAttribute('position', new T.BufferAttribute(new Float32Array(nv * 3 * NS), 3).setUsage(T.DynamicDrawUsage));
+        g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nv * 3 * NS), 3).setUsage(T.DynamicDrawUsage));
+        g.setAttribute('uv', rep(src.attributes.uv, 2)); g.setAttribute('paint', rep(src.attributes.paint, 4));
+        g.setAttribute('iFade', new T.BufferAttribute(new Float32Array(nv * NS).fill(1), 1).setUsage(T.DynamicDrawUsage));
+        const si = src.index.array, idx = new Uint32Array(si.length * NS); for (let j = 0; j < NS; j++) for (let i = 0; i < si.length; i++) idx[j * si.length + i] = si[i] + j * nv;
+        g.setIndex(new T.BufferAttribute(idx, 1));
+        const mesh = new T.Mesh(g, mat); mesh.frustumCulled = false; R.scene.add(mesh);
+        return { sd, g, mesh, k: new Array(NS).fill(null), fade: new Float32Array(NS).fill(-1) }; });
+      E.strip = { sides, mat, nv, NS, P: src.attributes.position.array, N: src.attributes.normal.array, len: M.length * HALL.strip.sx, path: null }; }
+    // the stone floor: the tile, plus its amber grout as a glow laid on top
+    { const map = await tex(meta.floor.texture, true), gl = await tex(meta.floor.glow, false);
+      for (const t of [map, gl]){ t.wrapS = T.MirroredRepeatWrapping; t.wrapT = T.RepeatWrapping; t.anisotropy = 8; }
+      const glowMat = () => new T.MeshBasicMaterial({ map: gl, color: 0xffa030, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+      E.floor = { map, glowTrack: glowMat(), glowGround: glowMat() }; }
+    // soft glows: amber at the pillar bases, blue panes in the wall windows, and the portal's halo
+    const glowTex = (inner, outer) => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, inner); gr.addColorStop(0.45, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); };
+    const add = (tx, color, n) => { const m = new T.MeshBasicMaterial({ map: tx, color, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide }); const im = new T.InstancedMesh(new T.PlaneGeometry(1, 1), m, n); im.frustumCulled = false; R.scene.add(im); return im; };
+    E.amber = add(glowTex('rgba(255,190,90,1)', 'rgba(255,120,30,.45)'), 0xffffff, HALL.bays * 2);
+    const pane = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 128);
+      gr.addColorStop(0, 'rgba(150,200,255,.95)'); gr.addColorStop(1, 'rgba(60,90,200,.35)'); x.fillStyle = gr; x.beginPath(); x.moveTo(4, 128); x.lineTo(4, 40); x.quadraticCurveTo(4, 4, 32, 0); x.quadraticCurveTo(60, 4, 60, 40); x.lineTo(60, 128); x.fill();
+      return new T.CanvasTexture(c); })();
+    E.panes = add(pane, 0xffffff, HALL.bays * 2);
+    E.halo = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: glowTex('rgba(255,60,60,1)', 'rgba(200,0,30,.5)'), transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false }));
+    E.hole = new T.Mesh(new T.CircleGeometry(1, 48), new T.MeshBasicMaterial({ color: 0x030103, fog: false }));
+    E.halo.renderOrder = -2; E.hole.renderOrder = -1; R.scene.add(E.halo, E.hole);
+    // a light that strobes down the middle of the hall on the hits
+    E.strobe = new T.PointLight(0x6a6aff, 0, 34, 1.4); R.scene.add(E.strobe);
+    E.hemi = R.scene.children.find(o => o.isHemisphereLight);
+    E.m4 = new T.Matrix4(); E.q = new T.Quaternion(); E.q2 = new T.Quaternion(); E.p = new T.Vector3(); E.s = new T.Vector3(); E.a = new T.Vector3(); E.up = new T.Vector3(0, 1, 0);
+    E.c1 = new T.Color(); E.c2 = new T.Color();
+    if (R.sideBodies){ R.sideBodies.visible = R.sideHeads.visible = false; }   // the hall replaces the festival crowd at the sides
+    R.env = E;
+  } catch (e){ console.warn('hall did not load; keeping the plain festival', e); }
+}
+async function binFetch(u){ return (await fetch(u)).arrayBuffer(); }
+function hrnd(a, b){ const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); }
+// the music, read for the hall: a kick envelope (bass hits, or the beat on the synth sets) and how deep into a chorus we are
+function hallMusic(E, t, dt, run){
+  let hit = 0;
+  if (run && S.song && S.track.song){
+    const an = S.track.song.analysis, P = 60 / an.bpm, q = Math.floor((S.time - an.beats[0]) / (P / 4));
+    if (!E.bassRef || E.bassFor !== an){ const s = [...an.bass].sort((a, b) => a - b); E.bassRef = s[Math.floor(s.length * 0.9)] || 1; E.bassFor = an; E.lastQ = -1; }
+    if (q !== E.lastQ && q > 0 && q < an.bass.length){ const now = an.bass[q] / E.bassRef, rise = (an.bass[q] - an.bass[q - 1]) / E.bassRef;
+      if (rise > 0.07 && now > 0.45) hit = Math.min(1, 0.5 + rise * 2); E.lastQ = q; }
+    if (S.beatPulse > 0.95 && E.lastBeat !== S.beatCount){ hit = Math.max(hit, 0.3 + 0.35 * (S.vibe || 0.5)); E.lastBeat = S.beatCount; }
+  } else if (run){ if (S.beatPulse > 0.95 && E.lastBeat !== S.beatCount){ hit = 0.55 + 0.45 * (S.vibe || 0.5); E.lastBeat = S.beatCount; } }
+  else hit = (Math.sin(t * 3.4) > 0.97) ? 0.4 : 0;
+  E.kick = Math.max(E.kick * Math.exp(-dt * 7), hit);
+  const H = E.hist; H.i = (H.i + 1) % 256; H.t[H.i] = t; H.k[H.i] = E.kick;
+  // in a chorus? (the same spans that bring the power-ups and the speed-up)
+  let inC = 0; if (run && S.choruses) for (const [a, b] of S.choruses) if (S.time >= a - 0.2 && S.time < b) inC = 1;
+  E.chorus += (inC - E.chorus) * Math.min(1, dt * (inC ? 3 : 0.8));
+  // which formation the shards hold: the target ring in a chorus; otherwise spiral and walls take turns, section by section
+  let sect = 0;
+  if (run && S.song && S.track.song && S.track.song.analysis.sections){ const an = S.track.song.analysis, b = Math.floor((S.time - an.beats[0]) * an.bpm / 60);
+    an.sections.forEach((x, i) => { if (b >= x.b0) sect = i; }); }
+  else sect = Math.floor((run ? S.beatCount : t * 2) / 32);
+  const form = inC ? 0 : 1 + (sect % 2);
+  if (form !== E.form){ E.prevForm = E.form; E.form = form; E.blend = 0; if (form === 0 && run) S.shake = Math.max(S.shake, 0.35); }
+  E.blend = Math.min(1, E.blend + dt / 1.1);
+  if (run && hit > 0.75 && E.chorus > 0.5) S.shake = Math.max(S.shake, 0.16);   // the camera jolts on the big hits in a chorus
+}
+// lay the arcade modules end to end on a fixed grid along the track; a module is only rebuilt when it moves to a new
+// spot, and each vertex is placed with the track's own curve and hills, so the wall bends with the track, unbroken
+function updateStrips(E, path, dist, pass){
+  const S2 = E.strip, NS = S2.NS, nv = S2.nv, L = S2.len, H = HALL.strip, half = CONFIG.laneWidth * 1.5, v = R.v;
+  if (S2.path !== path){ S2.path = path; for (const sd of S2.sides) sd.k.fill(null); }
+  const k0 = Math.floor((dist - LENS.back - 6) / L);
+  for (const W of S2.sides){
+    const sd = W.sd, pos = W.g.attributes.position.array, nrm = W.g.attributes.normal.array, fd = W.g.attributes.iFade.array; let moved = false, faded = false;
+    for (let j = 0; j < NS; j++){
+      const k = k0 + (((j - k0) % NS) + NS) % NS, d0 = k * L;
+      if (W.k[j] !== k){ W.k[j] = k; moved = true;
+        const f = pathAt(path, d0 + L / 2), n = 1 / Math.sqrt(1 + f.th * f.th), Fx = f.th * n, Fz = -n, Lx = n, Lz = f.th * n;
+        const ax = sd < 0 ? 1 : -1, Zx = -sd * Lx, Zz = -sd * Lz;   // local x runs with the track (reversed on the right, so the wall isn't mirrored); local z faces the track
+        for (let i = 0; i < nv; i++){ const x = S2.P[i * 3], y = S2.P[i * 3 + 1], z = S2.P[i * 3 + 2], o = (j * nv + i) * 3;
+          const d = d0 + (sd < 0 ? x : 1 - x) * L, lat = sd * (half + H.gap) - sd * z * H.sz;
+          worldAt(path, d, lat, y * H.sy, v); pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
+          const nx = S2.N[i * 3], ny = S2.N[i * 3 + 1], nz = S2.N[i * 3 + 2];
+          nrm[o] = nx * ax * Fx + nz * Zx; nrm[o + 1] = ny; nrm[o + 2] = nx * ax * Fz + nz * Zz; } }
+      const fv = pass(d0 + L / 2);
+      if (Math.abs(fv - W.fade[j]) > 0.004){ W.fade[j] = fv; faded = true; fd.fill(fv, j * nv, (j + 1) * nv); }
+    }
+    if (moved){ W.g.attributes.position.needsUpdate = W.g.attributes.normal.needsUpdate = true; }
+    if (faded) W.g.attributes.iFade.needsUpdate = true;
+  }
+}
+function kickAt(E, tq){ const H = E.hist; for (let n = 0, i = H.i; n < 255; n++, i = (i + 255) % 256) if (H.t[i] <= tq) return H.k[i]; return 0; }
+function updateEnv(path, dist, t, run){
+  const E = R.env, T = THREE, dt = Math.max(0, Math.min(0.1, t - E.lastT)); E.lastT = t;
+  hallMusic(E, t, dt, run);
+  const { m4, q, q2, p, s, a, up } = E, B = HALL.bay, span = HALL.bays * B, st0 = dist - LENS.back - 4;   // bays start behind the camera, so pillars slide out of view instead of vanishing
+  const put = (im, i, f) => { m4.compose(p, q, s); im.setMatrixAt(i, m4); const a = im.geometry.attributes.iFade; if (a) a.array[i] = f === undefined ? 1 : f; };
+  const pass = d => clamp((d - dist + 2) / 4, 0, 1);   // solid until just ahead of the runner, faded out by just behind
+  const frame = d => { const qq = pathAt(path, d); return { th: qq.th, n: 1 / Math.sqrt(1 + qq.th * qq.th) }; };
+  const yawTo = (lx, lz) => Math.atan2(lx, lz);
+  const ix = { pillar: 0, arch: 0, vines: 0, rubble: 0, block: 0, amber: 0, panes: 0 };
+  for (let i = 0; i < HALL.bays; i++){
+    const d = st0 + (((i * B - st0) % span) + span) % span, gb = Math.round(d / B), f = frame(d);
+    // the great arch over the track, facing back down it
+    const af = clamp((d - dist - 5) / 3.5, 0, 1); if (af > 0){ worldAt(path, d, 0, -0.2, p); q.setFromAxisAngle(up, yawTo(-f.th * f.n, f.n)); s.set(HALL.archScale, HALL.archScale * 0.45, HALL.archScale * 0.4); put(E.mesh.arch, ix.arch++, af); }   // the arch over the runner leaves before it can fill the top of the screen   // squat enough to stay in view from above
+    for (const sd of [-1, 1]){
+      const face = yawTo(-sd * f.n, -sd * f.th * f.n);   // turned to look at the track
+      worldAt(path, d, sd * HALL.pillarLat, 0, p); q.setFromAxisAngle(up, face + (hrnd(gb, sd) - 0.5) * 0.4);
+      s.set(HALL.pillarH / 1.064 * 1.1, HALL.pillarH / 1.064, HALL.pillarH / 1.064 * 1.1); put(E.mesh.pillar, ix.pillar++, pass(d));
+      // warm glow at its base
+      worldAt(path, d - 0.2, sd * (HALL.pillarLat - 1.35), 0.75, p); q.setFromAxisAngle(up, face); s.set(2.2 * pass(d), (1.7 + 0.25 * E.kick) * pass(d), 1); put(E.amber, ix.amber++);
+      // a window in the wall halfway to the next bay: a smaller arch with a blue pane behind it
+      // (only further down the hall: up close they slide past the screen edge as big flat shapes)
+      const wd = d + B / 2, wk = clamp((wd - dist - 8) / 3, 0, 1);
+      if (wk > 0){ worldAt(path, wd, sd * HALL.windowLat, 0, p); q.setFromAxisAngle(up, face); s.setScalar(8); put(E.mesh.arch, ix.arch++, wk);
+ }
+      // vines on every other pillar, on the side facing the track
+      if (sd === (gb % 2 ? 1 : -1) ){ worldAt(path, d, sd * (HALL.pillarLat - 1.05), 1.6 + hrnd(gb, 3) * 1.4, p); q.setFromAxisAngle(up, face); s.setScalar(1.7 + hrnd(gb, 4) * 0.5); put(E.mesh.vines, ix.vines++, pass(d)); }   // small, flat on the pillar's face
+      // rubble and fallen blocks between the pillars and the track edge
+      if (sd === (gb % 2 ? -1 : 1)){ worldAt(path, d + 2 + hrnd(gb, 5) * 2, sd * (4.2 + hrnd(gb, 6) * 1.4), 0, p); q.setFromAxisAngle(up, face + hrnd(gb, 7) * 6); s.setScalar(1.6 + hrnd(gb, 8) * 0.6); put(E.mesh.rubble, ix.rubble++, pass(d + 3)); }
+      worldAt(path, d + hrnd(gb, 9 + sd) * B, sd * (3.4 + hrnd(gb, 11 + sd) * 3), 0, p); q.setFromAxisAngle(up, hrnd(gb, 13 + sd) * 6); s.setScalar(0.45 + hrnd(gb, 15 + sd) * 0.55); put(E.mesh.block, ix.block++, pass(d + hrnd(gb, 9 + sd) * B));
+    }
+  }
+  for (const k of ['pillar', 'arch', 'vines', 'rubble', 'block', 'amber', 'panes']){ const im = E.mesh[k] || E[k]; im.count = ix[k]; im.instanceMatrix.needsUpdate = true; if (im.geometry.attributes.iFade) im.geometry.attributes.iFade.needsUpdate = true; }
+
+  // shards: rings of 16 every 9 m. Each shard's place in all three formations is worked out and blended
+  const RG = HALL.ringGap, rspan = HALL.rings * RG, sizes = ['shard_large', 'shard_medium', 'shard_small'], si = [0, 0, 0], K = HALL.perRing;
+  const scl = [1.9, 1.3, 0.95], spin = t * 0.15;
+  const tgt = [], v1 = new T.Vector3(), v2 = new T.Vector3(), d1 = new T.Vector3(), d2 = new T.Vector3();
+  const place = (form, j, dr, gr, kk, f, outP, outD) => {   // outD: the way the shard's tip points
+    const L = { x: f.n, z: f.th * f.n };
+    if (form === 2){   // two walls of shards, pointing in across the track
+      const sd = j < K / 2 ? -1 : 1, jj = j % (K / 2), row = jj % 4, col = (jj / 4) | 0;
+      worldAt(path, dr + (col - 0.5) * RG / 2, sd * (5.4 - kk * 1.3), 1.2 + row * 1.9 + Math.sin(t * 1.3 + j) * 0.1, outP); outD.set(-sd * L.x, 0.05 * (row - 1.5), -sd * L.z);
+      return; }
+    // the ring and the spiral both go round the track's axis, leaving a gap at the bottom where the track runs
+    const fr = form === 0 ? j / (K - 1) : (((j / K + gr * 0.11 + t * 0.06) % 1) + 1) % 1;
+    const ph = -Math.PI / 2 + 0.75 + fr * (2 * Math.PI - 1.5), rr = (form === 0 ? 1 : 1.12) * (1 - kk * 0.12);
+    const cx = Math.cos(ph) * 5.7 * rr, cy = 4.8 + Math.sin(ph) * 6.2 * rr;   // tall ellipse: shards stay at the sides and high overhead, clear of the track ahead
+    worldAt(path, dr, cx, cy, outP); outD.set(-Math.cos(ph) * L.x, -Math.sin(ph), -Math.cos(ph) * L.z);
+  };
+  for (let i = 0; i < HALL.rings; i++){
+    const st = dist - 2, dr = st + (((i * RG - st) % rspan) + rspan) % rspan, gr = Math.round(dr / RG), f = frame(dr);
+    const kk = kickAt(E, t - Math.max(0, dr - dist) * 0.011);   // the hits ripple away from the runner down the hall
+    const near = clamp((dr - dist - 1.5) / 3, 0, 1), far = clamp((dist + 32 - dr) / 12, 0, 1);   // dissolve as they reach the runner (none sweeps the screen); shrink away far off
+    for (let j = 0; j < K; j++){
+      const kind = j % 3 === 0 ? 0 : j % 3 === 1 ? 1 : 2, im = E.mesh[sizes[kind]], idx = si[kind]++;
+      if (idx >= im.count) continue;
+      place(E.prevForm, j, dr, gr, kk, f, v1, d1); place(E.form, j, dr, gr, kk, f, v2, d2);
+      const b = E.blend * E.blend * (3 - 2 * E.blend);
+      p.lerpVectors(v1, v2, b); a.lerpVectors(d1, d2, b).normalize();
+      q.setFromUnitVectors(up, a); q2.setFromAxisAngle(up, hrnd(gr, j) * 6.28 + spin * (j % 2 ? 1 : -1)); q.multiply(q2);
+      const grow = (kind === 0 ? 1 + kk * 0.2 : 1 + kk * 0.1) * far * (0.6 + 0.4 * near) * (0.85 + hrnd(gr, j + 40) * 0.3);
+      s.setScalar(scl[kind] * grow); put(im, idx, near);
+    }
+  }
+  for (const k of sizes){ E.mesh[k].instanceMatrix.needsUpdate = true; E.mesh[k].geometry.attributes.iFade.needsUpdate = true; }
+
+  // the side crowd: kids and punks in two bands each side (between the track and the pillars, and behind the pillars),
+  // backs to us, bouncing on the beat and jumping on the big hits; they dissolve as the runner passes them
+  const CN = HALL.crowd / 2, cspan = 96, cst = dist - LENS.back - 4, beat = run ? S.time * Math.PI * (S.track.bpm || 120) / 60 : t * 6;
+  E.crowd.forEach((im, kind) => {
+    for (let i = 0; i < CN; i++){
+      const z0 = hrnd(i, 31 + kind) * cspan, d = cst + (((z0 - cst) % cspan) + cspan) % cspan, gi = Math.round((d - z0) / cspan);
+      const sd = hrnd(i, 41 + kind) < 0.5 ? -1 : 1, outer = hrnd(i, 51 + kind) < 0.35;
+      const lat = sd * (outer ? 8.6 + hrnd(i, 61 + kind) * 3.5 : 3.2 + hrnd(i, 71 + kind) * 2.6), cf = frame(d), ph = hrnd(i, 81 + kind) * 6.28;
+      const hop = Math.abs(Math.sin(beat + ph)) * 0.09 + E.kick * (0.12 + 0.2 * E.chorus) * hrnd(i, 91 + kind);
+      worldAt(path, d, lat, hop, p); q.setFromAxisAngle(up, -Math.atan(cf.th) + (hrnd(i, 101 + kind) - 0.5) * 0.7 + Math.sin(beat * 0.5 + ph) * 0.08);
+      s.setScalar(0.92 + hrnd(i, 111 + kind) * 0.2); put(im, i, pass(d));
+    }
+    im.instanceMatrix.needsUpdate = true; im.geometry.attributes.iFade.needsUpdate = true;
+  });
+  E.crowdMat.color.setHex(0x5a5378).lerp(E.c2.setHex(0x6a2434), E.chorus);   // one colour: dusk violet, going blood red in a chorus
+
+  updateStrips(E, path, dist, pass);
+  // the portal, always at the far end of the hall
+  const pd = dist + 78, pf = frame(pd); worldAt(path, pd, 0, 5.2, p); q.setFromAxisAngle(up, yawTo(-pf.th * pf.n, pf.n));
+  s.setScalar(11 * (1 + E.kick * 0.04)); a.copy(p); p.y -= 0.5 * 11 * 1.149; put(E.mesh.portal_ring, 0); E.mesh.portal_ring.instanceMatrix.needsUpdate = true;
+  const fw = { x: pf.th * pf.n, z: -pf.n };   // along the track, away from the camera: the halo sits behind the black hole
+  E.hole.position.set(a.x - fw.x * 0.3, a.y, a.z - fw.z * 0.3); E.hole.quaternion.copy(q); E.hole.scale.setScalar(3.3);
+  E.halo.position.set(a.x + fw.x * 3, a.y, a.z + fw.z * 3); E.halo.quaternion.copy(q); E.halo.scale.setScalar(30 + 8 * E.kick + 8 * E.chorus);
+  E.halo.material.opacity = 0.55 + 0.25 * E.chorus + 0.25 * E.kick;
+
+  // colour: cool blue in the verses, blood red in the choruses
+  const c = E.chorus, kick = E.kick;
+  E.c1.setHex(0x6a50ff).lerp(E.c2.setHex(0xff1020), c);
+  for (const k of sizes){ E.mats[k].emissive.copy(E.c1); E.mats[k].emissiveIntensity = 0.75 + kick * (1.6 + 1.4 * c);
+    E.mats[k].color.setRGB(1 - 0.45 * c, 1 - 0.8 * c, 1 - 0.75 * c); }   // in a chorus the purple resin goes dark so the red veins read as red, not pink
+  E.mats.portal_ring.emissiveIntensity = 1.2 + kick * (1 + 2.5 * c);
+  // amber cracks and alcoves breathe with the kicks, and run red in a chorus
+  E.c2.setHex(0xffa030).lerp(E.c1.clone().setHex(0xff2020), c);
+  if (E.floor){ E.floor.glowTrack.color.copy(E.c2).multiplyScalar(0.16 + 0.42 * kick); E.floor.glowGround.color.copy(E.c2).multiplyScalar(0.16 + 0.34 * kick); }   // gentle on the track, so the characters stay the brightest thing on it
+  E.strip.mat.emissive.copy(E.c2); E.strip.mat.emissiveIntensity = 2.2 + 1.8 * kick;
+  E.panes.material.color.setRGB(0.55 + 0.45 * c, 0.6 - 0.35 * c, 0.85 - 0.55 * c).multiplyScalar(0.75 + 0.35 * kick);
+  E.amber.material.opacity = 0.55 + 0.35 * kick;
+  if (E.hemi){ E.hemi.color.setHex(0xa8bcff).lerp(E.c2.setHex(0xff6a7a), c * 0.3); E.hemi.groundColor.setHex(0xb87a3a); E.hemi.intensity = 1.75; }
+  R.scene.fog.color.setHex(0x1a1430).lerp(E.c2.setHex(0x3a0c16), c);
+  worldAt(path, dist + 10, 0, 4.5, E.strobe.position); E.strobe.color.copy(E.c1); E.strobe.intensity = kick * (14 + 40 * c);
+  if (R.floor){ R.floor.lanes.color.setHex(0xffb24a); R.floor.lanes.opacity = 0.45 + 0.35 * kick; R.floor.bars.color.setHex(0xffb24a); R.floor.beats.color.setHex(0xffb24a); if (!R.floor.env) R.floor.ground.color.setHex(0x2f2838); }
+}
 
 /* ----- the ground and track for one course (rebuilt when the course changes) ----- */
 function buildWorld(path){
   const T = THREE, grp = new T.Group(), half = CONFIG.laneWidth * 1.5, d0 = -40, d1 = path.total + 70, v = R.v, col = new T.Color();
   const ribbon = (G, ds, a, b, y, colorAt) => { const base = G.p.length / 3;
-    for (const d of ds) for (const lat of [a, b]){ worldAt(path, d, lat, y, v); G.p.push(v.x, v.y, v.z); if (colorAt){ colorAt(d, col); G.c.push(col.r, col.g, col.b); } }
+    for (const d of ds) for (const lat of [a, b]){ worldAt(path, d, lat, y, v); G.p.push(v.x, v.y, v.z); if (colorAt){ colorAt(d, col); G.c.push(col.r, col.g, col.b); }
+      if (G.uv) G.uv.push(lat / FLOOR.across + 0.5, d / FLOOR.along); }   // stone tile: its seamless direction runs along the track
     for (let k = 0; k < ds.length - 1; k++){ const o = base + 2 * k; G.i.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); } };
-  const mesh = (G, mat) => { const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(G.p, 3)); if (G.c.length) geo.setAttribute('color', new T.Float32BufferAttribute(G.c, 3)); geo.setIndex(G.i); const m = new T.Mesh(geo, mat); m.frustumCulled = false; grp.add(m); return m; };
+  const mesh = (G, mat) => { const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(G.p, 3)); if (G.c.length) geo.setAttribute('color', new T.Float32BufferAttribute(G.c, 3)); if (G.uv) geo.setAttribute('uv', new T.Float32BufferAttribute(G.uv, 2)); geo.setIndex(G.i); const m = new T.Mesh(geo, mat); m.frustumCulled = false; grp.add(m); return m; };
   const range = step => { const a = []; for (let d = d0; d <= d1; d += step) a.push(d); return a; };
   const along = range(1);
   // festival ground, following the same hills and bends
-  const ground = { p: [], c: [], i: [] }; ribbon(ground, range(2), -60, 60, -0.06, null); mesh(ground, new T.MeshBasicMaterial({ color: 0x180c36, side: T.DoubleSide }));
+  const stone = R.env && R.env.floor;   // in the hall: Flora's stone floor, with its amber cracks lit on the beat
+  const ground = { p: [], c: [], i: [], uv: stone ? [] : null }; ribbon(ground, range(2), -60, 60, -0.06, null);
+  const groundMat = stone ? new T.MeshBasicMaterial({ map: R.env.floor.map, color: 0x625b6c, side: T.DoubleSide }) : new T.MeshBasicMaterial({ color: 0x180c36, side: T.DoubleSide }); mesh(ground, groundMat);
+  if (stone){ const gg = { p: [], c: [], i: [], uv: [] }; ribbon(gg, range(2), -60, 60, -0.05, null); mesh(gg, R.env.floor.glowGround); }
   // track surface: deep indigo when quiet, brighter violet when loud
-  const surf = { p: [], c: [], i: [] };
-  ribbon(surf, along, -half, half, 0, (d, c) => { const e = path.energyAtBeat(pathAt(path, d).u); c.setRGB((38 + 72 * e) / 255, (30 - 4 * e) / 255, (104 + 24 * e) / 255, T.SRGBColorSpace); });
-  mesh(surf, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
+  const surf = { p: [], c: [], i: [], uv: stone ? [] : null };
+  ribbon(surf, along, -half, half, 0, (d, c) => { const e = path.energyAtBeat(pathAt(path, d).u);
+    if (stone) c.setScalar(0.62 + 0.25 * e);   // the stone, a touch brighter where the song is loud
+    else c.setRGB((38 + 72 * e) / 255, (30 - 4 * e) / 255, (104 + 24 * e) / 255, T.SRGBColorSpace); });
+  mesh(surf, stone ? new T.MeshBasicMaterial({ map: R.env.floor.map, vertexColors: true, side: T.DoubleSide }) : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
+  if (stone){ const sg = { p: [], c: [], i: [], uv: [] }; ribbon(sg, along, -half, half, 0.004, null); mesh(sg, R.env.floor.glowTrack); }
   // lane lines and the orange edges (the edges pulse on the beat)
   const lanes = { p: [], c: [], i: [] }; for (const x of [-0.5, 0.5]) ribbon(lanes, along, x * CONFIG.laneWidth - 0.025, x * CONFIG.laneWidth + 0.025, 0.012, null);
-  mesh(lanes, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false }));
+  const lanesMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false }); mesh(lanes, lanesMat);
   const rails = { p: [], c: [], i: [] }; for (const x of [-half, half]) ribbon(rails, along, x - 0.07, x + 0.07, 0.02, null);
   R.railMat = new T.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.6, side: T.DoubleSide }); mesh(rails, R.railMat);
   // a line across the track on every beat, brighter every bar
   const beats = { p: [], c: [], i: [] }, bars = { p: [], c: [], i: [] }; let prev = -1;
   for (let k = 0; k < 20000; k++){ const d = path.distAtBeat(k); if (d > d1 || d <= prev) break; prev = d; ribbon(k % 4 ? beats : bars, [d - 0.04, d + 0.04], -half, half, 0.015, null); }
-  mesh(beats, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, side: T.DoubleSide, depthWrite: false }));
-  mesh(bars, new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.26, side: T.DoubleSide, depthWrite: false }));
+  const beatsMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, side: T.DoubleSide, depthWrite: false }), barsMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.26, side: T.DoubleSide, depthWrite: false });
+  mesh(beats, beatsMat); mesh(bars, barsMat);
+  R.floor = { ground: groundMat, lanes: lanesMat, beats: beatsMat, bars: barsMat, env: !!(R.env && R.env.floor) };
   if (R.world){ R.scene.remove(R.world); R.world.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   R.scene.add(grp); R.world = grp; R.path = path;
   // stand the totem at the end, facing back down the track
@@ -1192,6 +1472,11 @@ function drawZones(path, dist){
   G.mesh.geometry.attributes.position.needsUpdate = G.mesh.geometry.attributes.color.needsUpdate = true;
 }
 function drawSky(t, run, pulse){
+  if (R && R.env){ const c = R.env.chorus, k = R.env.kick, stageX = cx - camX * s0 * 0.08;
+    let gr = bg.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, '#0b0a1f'); gr.addColorStop(1, c > 0.5 ? '#3a0d1c' : '#22183f'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
+    gr = bg.createRadialGradient(stageX, hor, 0, stageX, hor, W * 0.55); gr.addColorStop(0, 'rgba(255,40,50,' + (0.35 + 0.3 * c + 0.25 * k) + ')'); gr.addColorStop(1, 'rgba(255,40,50,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, W, H);
+    gr = bg.createLinearGradient(0, hor, 0, H); gr.addColorStop(0, '#1a1430'); gr.addColorStop(1, '#0a0812'); bg.fillStyle = gr; bg.fillRect(0, hor, W, H - hor);
+    return; }
   let gr = bg.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, '#07041a'); gr.addColorStop(1, '#2c1157'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
   const stageX = cx - camX * s0 * 0.08;
   for (let i = 0; i < 6; i++){ const ang = -Math.PI / 2 + Math.sin(t * 0.7 + i * 1.3) * 0.9, len = H * 0.6, x0 = stageX + (i - 2.5) * W * 0.05;
@@ -1209,7 +1494,7 @@ function render(){
   drawSky(t, run, pulse);
   g.clearRect(0, 0, W, H);
   if (!R){ if (glFailed){ g.fillStyle = '#f4efe6'; g.font = '700 15px Helvetica, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('3D could not start here (no WebGL, or the 3D library did not load).', cx, H * 0.55); } return; }
-  if (R.path !== path) buildWorld(path);
+  if (R.path !== path || (R.env && R.env.floor && R.floor && !R.floor.env)) buildWorld(path);
   const T = THREE, cam = R.camera, q = pathAt(path, dist), n = 1 / Math.sqrt(1 + q.th * q.th), fx = q.th * n, fz = -n;   // fx, fz = forward on the ground
   // camera: CAM_BACK behind and camH above the runner, looking along the track, tipped a little with the slope
   worldAt(path, dist, camX, LENS.up, cam.position); cam.position.x -= fx * LENS.back; cam.position.z -= fz * LENS.back;
@@ -1315,6 +1600,7 @@ function render(){
     dm.position.y += 0.73 * c.h; dm.scale.set(1, 1, 1); dm.updateMatrix(); R.sideHeads.setMatrixAt(i, dm.matrix);
   });
   R.sideBodies.instanceMatrix.needsUpdate = R.sideHeads.instanceMatrix.needsUpdate = true;
+  if (R.env) updateEnv(path, dist, t, run);
 
   R.renderer.render(R.scene, cam);
 

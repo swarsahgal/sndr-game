@@ -1,0 +1,381 @@
+{
+ "vines": {
+  "file": "vines.bin",
+  "verts": 723,
+  "tris": 1500,
+  "index32": false,
+  "offsets": [
+   0,
+   8676,
+   10848,
+   13740,
+   16632
+  ],
+  "texture": "vines.jpg",
+  "glow": null,
+  "size": [
+   0.5461,
+   1.1108,
+   0.438
+  ],
+  "min": [
+   -0.2743,
+   -0.0002,
+   -0.2188
+  ],
+  "bbox": [
+   168,
+   686,
+   22,
+   1130
+  ]
+ },
+ "portal_ring": {
+  "file": "portal_ring.bin",
+  "verts": 3000,
+  "tris": 5998,
+  "index32": false,
+  "offsets": [
+   0,
+   36000,
+   45000,
+   57000,
+   69000
+  ],
+  "texture": "portal_ring.jpg",
+  "glow": "portal_ring_glow.jpg",
+  "size": [
+   1.1027,
+   1.1492,
+   0.322
+  ],
+  "min": [
+   -0.5515,
+   -0.0009,
+   -0.1616
+  ],
+  "bbox": [
+   8,
+   854,
+   98,
+   1055
+  ]
+ },
+ "block": {
+  "file": "block.bin",
+  "verts": 302,
+  "tris": 600,
+  "index32": false,
+  "offsets": [
+   0,
+   3624,
+   4532,
+   5740,
+   6948
+  ],
+  "texture": "block.jpg",
+  "glow": null,
+  "size": [
+   0.79,
+   0.7922,
+   0.7236
+  ],
+  "min": [
+   -0.3939,
+   -0.0025,
+   -0.36
+  ],
+  "bbox": [
+   43,
+   822,
+   189,
+   986
+  ]
+ },
+ "rubble": {
+  "file": "rubble.bin",
+  "verts": 934,
+  "tris": 1996,
+  "index32": false,
+  "offsets": [
+   0,
+   11208,
+   14012,
+   17748,
+   21484
+  ],
+  "texture": "rubble.jpg",
+  "glow": null,
+  "size": [
+   0.7886,
+   0.758,
+   0.7881
+  ],
+  "min": [
+   -0.3946,
+   0.0031,
+   -0.3923
+  ],
+  "bbox": [
+   38,
+   823,
+   193,
+   978
+  ]
+ },
+ "arch": {
+  "file": "arch.bin",
+  "verts": 1494,
+  "tris": 3000,
+  "index32": false,
+  "offsets": [
+   0,
+   17928,
+   22412,
+   28388,
+   34364
+  ],
+  "texture": "arch.jpg",
+  "glow": null,
+  "size": [
+   0.7483,
+   0.9754,
+   0.1925
+  ],
+  "min": [
+   -0.3759,
+   -0.0011,
+   -0.0985
+  ],
+  "bbox": [
+   54,
+   816,
+   47,
+   1040
+  ]
+ },
+ "pillar": {
+  "file": "pillar.bin",
+  "verts": 1238,
+  "tris": 2500,
+  "index32": false,
+  "offsets": [
+   0,
+   14856,
+   18572,
+   23524,
+   28476
+  ],
+  "texture": "pillar.jpg",
+  "glow": null,
+  "size": [
+   0.4849,
+   1.0644,
+   0.4638
+  ],
+  "min": [
+   -0.2422,
+   0.0001,
+   -0.2312
+  ],
+  "bbox": [
+   183,
+   671,
+   12,
+   1136
+  ]
+ },
+ "shard_small": {
+  "file": "shard_small.bin",
+  "verts": 252,
+  "tris": 500,
+  "index32": false,
+  "offsets": [
+   0,
+   3024,
+   3780,
+   4788,
+   5796
+  ],
+  "texture": "shard_small.jpg",
+  "glow": "shard_small_glow.jpg",
+  "size": [
+   1.082,
+   1.1453,
+   0.4215
+  ],
+  "min": [
+   -0.5393,
+   0.0017,
+   -0.2095
+  ],
+  "bbox": [
+   145,
+   704,
+   223,
+   862
+  ]
+ },
+ "shard_medium": {
+  "file": "shard_medium.bin",
+  "verts": 352,
+  "tris": 700,
+  "index32": false,
+  "offsets": [
+   0,
+   4224,
+   5280,
+   6688,
+   8096
+  ],
+  "texture": "shard_medium.jpg",
+  "glow": "shard_medium_glow.jpg",
+  "size": [
+   1.1379,
+   0.5461,
+   0.447
+  ],
+  "min": [
+   -0.5729,
+   -0.0018,
+   -0.2247
+  ],
+  "bbox": [
+   49,
+   817,
+   425,
+   773
+  ]
+ },
+ "shard_large": {
+  "file": "shard_large.bin",
+  "verts": 500,
+  "tris": 1000,
+  "index32": false,
+  "offsets": [
+   0,
+   6000,
+   7500,
+   9500,
+   11500
+  ],
+  "texture": "shard_large.jpg",
+  "glow": "shard_large_glow.jpg",
+  "size": [
+   0.4118,
+   1.2096,
+   0.3165
+  ],
+  "min": [
+   -0.2055,
+   -0.0099,
+   -0.1586
+  ],
+  "bbox": [
+   238,
+   622,
+   19,
+   1118
+  ]
+ },
+ "crowd_kid": {
+  "file": "crowd_kid.bin",
+  "verts": 746,
+  "tris": 1598,
+  "index32": false,
+  "offsets": [
+   0,
+   8952,
+   11192,
+   14176,
+   17160
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.778,
+   1.625,
+   0.645
+  ],
+  "min": [
+   -0.39,
+   -0.0,
+   -0.317
+  ]
+ },
+ "crowd_punk": {
+  "file": "crowd_punk.bin",
+  "verts": 795,
+  "tris": 1598,
+  "index32": false,
+  "offsets": [
+   0,
+   9540,
+   11928,
+   15108,
+   18288
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.973,
+   1.856,
+   0.648
+  ],
+  "min": [
+   -0.489,
+   -0.002,
+   -0.323
+  ]
+ },
+ "plinth": {
+  "file": "plinth.bin",
+  "verts": 902,
+  "tris": 1800,
+  "index32": false,
+  "offsets": [
+   0,
+   10824,
+   13532,
+   17140,
+   20748
+  ],
+  "texture": "plinth.jpg",
+  "glow": "plinth_glow.jpg",
+  "size": [
+   1.086,
+   0.5094,
+   0.374
+  ],
+  "min": [
+   -0.5436,
+   -0.0,
+   -0.187
+  ]
+ },
+ "floor": {
+  "texture": "floor.jpg",
+  "glow": "floor_glow.jpg"
+ },
+ "plinth_strip": {
+  "file": "plinth_strip.bin",
+  "verts": 736,
+  "tris": 1398,
+  "index32": false,
+  "offsets": [
+   0,
+   8832,
+   11040,
+   13984,
+   16928
+  ],
+  "texture": "plinth.jpg",
+  "glow": "plinth_glow.jpg",
+  "length": 0.80845,
+  "size": [
+   1,
+   0.5094,
+   0.3771
+  ]
+ }
+}
