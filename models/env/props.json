@@ -356,5 +356,26 @@
  "floor": {
   "texture": "floor.jpg",
   "glow": "floor_glow.jpg"
+ },
+ "plinth_strip": {
+  "file": "plinth_strip.bin",
+  "verts": 736,
+  "tris": 1398,
+  "index32": false,
+  "offsets": [
+   0,
+   8832,
+   11040,
+   13984,
+   16928
+  ],
+  "texture": "plinth.jpg",
+  "glow": "plinth_glow.jpg",
+  "length": 0.80845,
+  "size": [
+   1,
+   0.5094,
+   0.3771
+  ]
  }
 }
