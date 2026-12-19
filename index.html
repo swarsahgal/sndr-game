@@ -932,7 +932,7 @@ function initGL(){
   let renderer;
   try { renderer = new T.WebGLRenderer({ canvas: glc, antialias: true, alpha: true }); } catch (e){ glFailed = true; return; }
   renderer.setClearColor(0x000000, 0);
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, 0.3, 200);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(50, 1, 0.3, 300);
   scene.fog = new T.Fog(0x22103f, 45, 68);
   scene.add(new T.HemisphereLight(0x9d8cff, 0x1a0d33, 1.6));
   const sun = new T.DirectionalLight(0xffc49a, 1.4); sun.position.set(0.3, 1, -1.2); scene.add(sun);   // warm light from the stage ahead: a rim on the characters
@@ -1142,6 +1142,23 @@ function withFade(m){
   const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '-fade';
   return m;
 }
+// the side crowd gets darker the further away it is, smoothly, so it sinks into the dark toward the horizon
+function withDistanceDark(m){
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r);
+    sh.vertexShader = 'attribute float iDark;\nvarying float vDark;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDark = iDark;');
+    sh.fragmentShader = 'varying float vDark;\n' + sh.fragmentShader.replace('#include <fog_fragment>',
+      '#ifdef USE_FOG\n  gl_FragColor.rgb *= mix(1.0, 0.08, smoothstep(4.0 + vDark * 6.0, 70.0 + vDark * 22.0, vFogDepth));\n#endif\n#include <fog_fragment>'); };
+  const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '-dark';
+  return m;
+}
+// each crowd figure: its own shade and a slight warm or cool tint, and its own offset on where it starts to darken
+function crowdLook(T, im, n, salt){
+  const col = new T.Color(), dk = new Float32Array(n);
+  for (let i = 0; i < n; i++){ const b = 0.55 + hrnd(i, salt) * 0.75, tw = hrnd(i, salt + 1) * 2 - 1;
+    im.setColorAt(i, col.setRGB(b * (1 + tw * 0.1), b * (1 - Math.abs(tw) * 0.03), b * (1 - tw * 0.08))); dk[i] = hrnd(i, salt + 2) * 2 - 1; }
+  im.geometry.setAttribute('iDark', new T.InstancedBufferAttribute(dk, 1));
+}
 function fadeAttr(T, im, n){ const a = new T.InstancedBufferAttribute(new Float32Array(n).fill(1), 1); a.setUsage(T.DynamicDrawUsage); im.geometry.setAttribute('iFade', a); return a; }
 
 /* ---------- the hall: a ruined gothic cathedral the track runs through (models/env) ----------
@@ -1150,8 +1167,9 @@ function fadeAttr(T, im, n){ const a = new T.InstancedBufferAttribute(new Float3
    round the track in formations that change with the music (a target ring in choruses, a turning spiral or two walls of
    shards in between) and spike inward on the kicks; they glow blue in verses and red in choruses. The portal at the far end
    burns red */
-const FLOOR = { across: 9.6, along: 7.2 };   // metres one stone tile covers (its 1152 x 864 picture)
-const HALL = { strip: { modules: 42, sx: 2.62, sy: 1.3, sz: 1.5, gap: 0.62 }, crowd: 160, bay: 7, bays: 12, ringGap: 9, rings: 9, perRing: 16, pillarLat: 7.2, archScale: 22, pillarH: 5.8, windowLat: 9.6 };
+const FLOOR = { across: 9.6, along: 7.2 };
+const HORIZON = [0x17122a, 0x260a12];   // the dark the hall fades into: verse, chorus   // metres one stone tile covers (its 1152 x 864 picture)
+const HALL = { view: 285, strip: { modules: 42, farModules: 56, sx: 2.62, sy: 1.3, sz: 1.5, gap: 0.62 }, crowd: 160, crowdMid: 300, crowdFar: 760, crowdSprites: 3600, bay: 7, bays: 12, farBays: 17, ringGap: 9, rings: 9, perRing: 16, pillarLat: 7.2, archScale: 22, pillarH: 5.8, windowLat: 9.6 };
 async function loadEnv(){
   if (!R) return;
   try {
@@ -1160,42 +1178,61 @@ async function loadEnv(){
     const E = { meta, mesh: {}, mats: {}, hist: { t: new Float32Array(256), k: new Float32Array(256), i: 0 }, kick: 0, chorus: 0, form: 1, prevForm: 1, blend: 1, lastT: 0, sect: -1, bassRef: null };
     const stone = new T.Color(1.65, 1.5, 1.8);   // the reference stone is a light lavender grey; the renders are darker
     const count = { pillar: HALL.bays * 2, arch: HALL.bays * 3, vines: HALL.bays, rubble: HALL.bays, block: HALL.bays * 2,
-      shard_large: HALL.rings * 6, shard_medium: HALL.rings * 5, shard_small: HALL.rings * 5, portal_ring: 1 };
+      shard_large: HALL.rings * 6, shard_medium: HALL.rings * 5, shard_small: HALL.rings * 5, portal_ring: 1, pillar_lo: HALL.farBays * 2, arch_lo: HALL.farBays };
     const files = await Promise.all(Object.keys(count).map(k => { const M = meta[k];   // all at once, not one after another
       return Promise.all([binFetch(base + M.file), tex(M.texture, true), M.glow ? tex(M.glow, false) : null]); }));
     for (const [ki, [k, n]] of Object.entries(count).entries()){
       const M = meta[k], [buf, map, glow] = files[ki], geo = propGeometry(T, M, buf);
       const mat = propMaterial(T, map, glow, k.startsWith('shard') ? { emissive: 0x6a50ff, roughness: 0.35 } : k === 'portal_ring' ? { emissive: 0xff2030, fog: false } : {});
-      if (['pillar', 'arch', 'block', 'rubble'].includes(k)) mat.color.copy(stone);
+      if (['pillar', 'arch', 'block', 'rubble', 'pillar_lo', 'arch_lo'].includes(k)) mat.color.copy(stone);
       const im = new T.InstancedMesh(geo, mat, n); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, n); R.scene.add(im);
       E.mesh[k] = im; E.mats[k] = mat;
     }
     // the crowd along the sides: one-colour copies of the kid and the punk, backs to the camera, facing the portal
-    const cmat = withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 })), crowd = [];
+    const cmat = withDistanceDark(withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 }))), crowd = [];
     for (const k of ['crowd_kid', 'crowd_punk']){ const M = meta[k], geo = propGeometry(T, M, await binFetch(base + M.file));
       const im = new T.InstancedMesh(geo, cmat, HALL.crowd / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, HALL.crowd / 2);
-      const col = new T.Color(); for (let i = 0; i < HALL.crowd / 2; i++) im.setColorAt(i, col.setScalar(0.75 + hrnd(i, k.length) * 0.5));
+      crowdLook(T, im, HALL.crowd / 2, 500 + k.length);
       R.scene.add(im); crowd.push(im); }
+    // lighter crowds further out: a middle band, then a wide far field reaching toward the horizon
+    const fmat = withDistanceDark(withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 })));   // same colour as the near crowd; distance does the darkening
+    const tier = async (suffix, n) => Promise.all(['crowd_kid', 'crowd_punk'].map(async k => { const M = meta[k + suffix], geo = propGeometry(T, M, await binFetch(base + M.file));
+      const im = new T.InstancedMesh(geo, fmat, n / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, n / 2);
+      crowdLook(T, im, n / 2, 600 + k.length + suffix.length); R.scene.add(im); return im; }));
+    E.crowdMid = await tier('_mid', HALL.crowdMid); E.crowdFar = await tier('_far', HALL.crowdFar); E.farCrowdMat = fmat;
+    // furthest of all: flat back-view silhouettes, thousands of them, fading into the horizon
+    const smat = new T.MeshBasicMaterial({ color: 0x2a2440, alphaTest: 0.5 }), sprites = [];
+    for (const k of ['crowd_kid', 'crowd_punk']){ const S1 = meta[k + '_sprite'], g = new T.PlaneGeometry(S1.aspect * S1.height, S1.height); g.translate(0, S1.height / 2, 0);
+      const m = withDistanceDark(smat.clone()); m.map = await tex(S1.texture, true); const n = HALL.crowdSprites / 2, im = new T.InstancedMesh(g, m, n); im.frustumCulled = false;
+      crowdLook(T, im, n, 700 + k.length);
+      R.scene.add(im); sprites.push({ im, m, d: new Float32Array(n).fill(NaN) }); }
+    E.sprites = sprites;
     E.crowd = crowd; E.crowdMat = cmat;
     // the sidelines: one continuous arcade wall each side, made of copies of the plinth module bent along the track
-    { const M = meta.plinth_strip, buf = await binFetch(base + M.file), src = propGeometry(T, M, buf), NS = HALL.strip.modules, nv = M.verts;
-      const mat = propMaterial(T, await tex(M.texture, true), await tex(M.glow, false), { emissive: 0xffa030 }); mat.color.setRGB(1.25, 1.2, 1.3);
-      const sides = [-1, 1].map(sd => {
-        const g = new T.BufferGeometry(), rep = (a, k) => { const out = new a.array.constructor(a.array.length * NS); for (let j = 0; j < NS; j++) out.set(a.array, j * a.array.length); return new T.BufferAttribute(out, k, a.normalized); };
-        g.setAttribute('position', new T.BufferAttribute(new Float32Array(nv * 3 * NS), 3).setUsage(T.DynamicDrawUsage));
-        g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nv * 3 * NS), 3).setUsage(T.DynamicDrawUsage));
-        g.setAttribute('uv', rep(src.attributes.uv, 2)); g.setAttribute('paint', rep(src.attributes.paint, 4));
-        g.setAttribute('iFade', new T.BufferAttribute(new Float32Array(nv * NS).fill(1), 1).setUsage(T.DynamicDrawUsage));
-        const si = src.index.array, idx = new Uint32Array(si.length * NS); for (let j = 0; j < NS; j++) for (let i = 0; i < si.length; i++) idx[j * si.length + i] = si[i] + j * nv;
-        g.setIndex(new T.BufferAttribute(idx, 1));
-        const mesh = new T.Mesh(g, mat); mesh.frustumCulled = false; R.scene.add(mesh);
-        return { sd, g, mesh, k: new Array(NS).fill(null), fade: new Float32Array(NS).fill(-1) }; });
-      E.strip = { sides, mat, nv, NS, P: src.attributes.position.array, N: src.attributes.normal.array, len: M.length * HALL.strip.sx, path: null }; }
+    { const M = meta.plinth_strip, mat = propMaterial(T, await tex(M.texture, true), await tex(M.glow, false), { emissive: 0xffa030 }); mat.color.setRGB(1.25, 1.2, 1.3);
+      const makeWall = async (Mx, NS, kOff) => { const src = propGeometry(T, Mx, await binFetch(base + Mx.file)), nv = Mx.verts;
+        const sides = [-1, 1].map(sd => {
+          const g = new T.BufferGeometry(), rep = (a, k) => { const out = new a.array.constructor(a.array.length * NS); for (let j = 0; j < NS; j++) out.set(a.array, j * a.array.length); return new T.BufferAttribute(out, k, a.normalized); };
+          g.setAttribute('position', new T.BufferAttribute(new Float32Array(nv * 3 * NS), 3).setUsage(T.DynamicDrawUsage));
+          g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nv * 3 * NS), 3).setUsage(T.DynamicDrawUsage));
+          g.setAttribute('uv', rep(src.attributes.uv, 2)); g.setAttribute('paint', rep(src.attributes.paint, 4));
+          g.setAttribute('iFade', new T.BufferAttribute(new Float32Array(nv * NS).fill(1), 1).setUsage(T.DynamicDrawUsage));
+          const si = src.index.array, idx = new Uint32Array(si.length * NS); for (let j = 0; j < NS; j++) for (let i = 0; i < si.length; i++) idx[j * si.length + i] = si[i] + j * nv;
+          g.setIndex(new T.BufferAttribute(idx, 1));
+          const mesh = new T.Mesh(g, mat); mesh.frustumCulled = false; R.scene.add(mesh);
+          return { sd, g, mesh, k: new Array(NS).fill(null), fade: new Float32Array(NS).fill(-1) }; });
+        return { sides, nv, NS, kOff, P: src.attributes.position.array, N: src.attributes.normal.array }; };
+      // full detail for the first stretch, then a light copy of the same module out to the horizon
+      const near = await makeWall(M, HALL.strip.modules, 0), far = await makeWall(meta.plinth_strip_lo, HALL.strip.farModules, HALL.strip.modules);
+      E.strip = { sets: [near, far], mat, len: M.length * HALL.strip.sx, path: null }; }
     // the stone floor: the tile, plus its amber grout as a glow laid on top
     { const map = await tex(meta.floor.texture, true), gl = await tex(meta.floor.glow, false);
       for (const t of [map, gl]){ t.wrapS = T.MirroredRepeatWrapping; t.wrapT = T.RepeatWrapping; t.anisotropy = 8; }
-      const glowMat = () => new T.MeshBasicMaterial({ map: gl, color: 0xffa030, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
-      E.floor = { map, glowTrack: glowMat(), glowGround: glowMat() }; }
+      const glowMat = () => { const m = new T.MeshBasicMaterial({ map: gl, color: 0xffa030, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
+        m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep( fogNear, fogFar, vFogDepth );\n#endif'); };
+        return m; };
+      E.floor = { map, glowTrack: glowMat(), glowGround: glowMat() };
+      Object.assign(E.floor.glowTrack, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }); }   // drawn exactly on the track surface, always winning the depth test: no flicker
     // soft glows: amber at the pillar bases, blue panes in the wall windows, and the portal's halo
     const glowTex = (inner, outer) => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
       gr.addColorStop(0, inner); gr.addColorStop(0.45, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); };
@@ -1248,27 +1285,28 @@ function hallMusic(E, t, dt, run){
 // lay the arcade modules end to end on a fixed grid along the track; a module is only rebuilt when it moves to a new
 // spot, and each vertex is placed with the track's own curve and hills, so the wall bends with the track, unbroken
 function updateStrips(E, path, dist, pass){
-  const S2 = E.strip, NS = S2.NS, nv = S2.nv, L = S2.len, H = HALL.strip, half = CONFIG.laneWidth * 1.5, v = R.v;
-  if (S2.path !== path){ S2.path = path; for (const sd of S2.sides) sd.k.fill(null); }
-  const k0 = Math.floor((dist - LENS.back - 6) / L);
-  for (const W of S2.sides){
+  const S2 = E.strip, L = S2.len, H = HALL.strip, half = CONFIG.laneWidth * 1.5, v = R.v;
+  if (S2.path !== path){ S2.path = path; for (const st of S2.sets) for (const sd of st.sides) sd.k.fill(null); }
+  const kBase = Math.floor((dist - LENS.back - 6) / L);
+  for (const st of S2.sets){ const NS = st.NS, nv = st.nv, k0 = kBase + st.kOff;
+  for (const W of st.sides){
     const sd = W.sd, pos = W.g.attributes.position.array, nrm = W.g.attributes.normal.array, fd = W.g.attributes.iFade.array; let moved = false, faded = false;
     for (let j = 0; j < NS; j++){
       const k = k0 + (((j - k0) % NS) + NS) % NS, d0 = k * L;
       if (W.k[j] !== k){ W.k[j] = k; moved = true;
         const f = pathAt(path, d0 + L / 2), n = 1 / Math.sqrt(1 + f.th * f.th), Fx = f.th * n, Fz = -n, Lx = n, Lz = f.th * n;
         const ax = sd < 0 ? 1 : -1, Zx = -sd * Lx, Zz = -sd * Lz;   // local x runs with the track (reversed on the right, so the wall isn't mirrored); local z faces the track
-        for (let i = 0; i < nv; i++){ const x = S2.P[i * 3], y = S2.P[i * 3 + 1], z = S2.P[i * 3 + 2], o = (j * nv + i) * 3;
+        for (let i = 0; i < nv; i++){ const x = st.P[i * 3], y = st.P[i * 3 + 1], z = st.P[i * 3 + 2], o = (j * nv + i) * 3;
           const d = d0 + (sd < 0 ? x : 1 - x) * L, lat = sd * (half + H.gap) - sd * z * H.sz;
           worldAt(path, d, lat, y * H.sy, v); pos[o] = v.x; pos[o + 1] = v.y; pos[o + 2] = v.z;
-          const nx = S2.N[i * 3], ny = S2.N[i * 3 + 1], nz = S2.N[i * 3 + 2];
+          const nx = st.N[i * 3], ny = st.N[i * 3 + 1], nz = st.N[i * 3 + 2];
           nrm[o] = nx * ax * Fx + nz * Zx; nrm[o + 1] = ny; nrm[o + 2] = nx * ax * Fz + nz * Zz; } }
       const fv = pass(d0 + L / 2);
       if (Math.abs(fv - W.fade[j]) > 0.004){ W.fade[j] = fv; faded = true; fd.fill(fv, j * nv, (j + 1) * nv); }
     }
     if (moved){ W.g.attributes.position.needsUpdate = W.g.attributes.normal.needsUpdate = true; }
     if (faded) W.g.attributes.iFade.needsUpdate = true;
-  }
+  } }
 }
 function kickAt(E, tq){ const H = E.hist; for (let n = 0, i = H.i; n < 255; n++, i = (i + 255) % 256) if (H.t[i] <= tq) return H.k[i]; return 0; }
 function updateEnv(path, dist, t, run){
@@ -1302,6 +1340,12 @@ function updateEnv(path, dist, t, run){
       worldAt(path, d + hrnd(gb, 9 + sd) * B, sd * (3.4 + hrnd(gb, 11 + sd) * 3), 0, p); q.setFromAxisAngle(up, hrnd(gb, 13 + sd) * 6); s.setScalar(0.45 + hrnd(gb, 15 + sd) * 0.55); put(E.mesh.block, ix.block++, pass(d + hrnd(gb, 9 + sd) * B));
     }
   }
+  // further bays, out toward the horizon: just the overhead arch and the pillars, in light copies
+  { const st1 = st0 + span, fspan = HALL.farBays * B; let np = 0, na = 0;
+    for (let i = 0; i < HALL.farBays; i++){ const d = st1 + (((i * B - st1) % fspan) + fspan) % fspan, f = frame(d);
+      worldAt(path, d, 0, -0.2, p); q.setFromAxisAngle(up, yawTo(-f.th * f.n, f.n)); s.set(HALL.archScale, HALL.archScale * 0.45, HALL.archScale * 0.4); put(E.mesh.arch_lo, na++);
+      for (const sd of [-1, 1]){ worldAt(path, d, sd * HALL.pillarLat, 0, p); q.setFromAxisAngle(up, yawTo(-sd * f.n, -sd * f.th * f.n)); s.set(HALL.pillarH / 1.064 * 1.1, HALL.pillarH / 1.064, HALL.pillarH / 1.064 * 1.1); put(E.mesh.pillar_lo, np++); } }
+    E.mesh.arch_lo.instanceMatrix.needsUpdate = E.mesh.pillar_lo.instanceMatrix.needsUpdate = true; }
   for (const k of ['pillar', 'arch', 'vines', 'rubble', 'block', 'amber', 'panes']){ const im = E.mesh[k] || E[k]; im.count = ix[k]; im.instanceMatrix.needsUpdate = true; if (im.geometry.attributes.iFade) im.geometry.attributes.iFade.needsUpdate = true; }
 
   // shards: rings of 16 every 9 m. Each shard's place in all three formations is worked out and blended
@@ -1344,22 +1388,42 @@ function updateEnv(path, dist, t, run){
     for (let i = 0; i < CN; i++){
       const z0 = hrnd(i, 31 + kind) * cspan, d = cst + (((z0 - cst) % cspan) + cspan) % cspan, gi = Math.round((d - z0) / cspan);
       const sd = hrnd(i, 41 + kind) < 0.5 ? -1 : 1, outer = hrnd(i, 51 + kind) < 0.35;
-      const lat = sd * (outer ? 8.6 + hrnd(i, 61 + kind) * 3.5 : 3.2 + hrnd(i, 71 + kind) * 2.6), cf = frame(d), ph = hrnd(i, 81 + kind) * 6.28;
+      const lat = sd * (outer ? 8.6 + hrnd(i, 61 + kind) * 3.5 : 3.75 + hrnd(i, 71 + kind) * 2.1), cf = frame(d), ph = hrnd(i, 81 + kind) * 6.28;
       const hop = Math.abs(Math.sin(beat + ph)) * 0.09 + E.kick * (0.12 + 0.2 * E.chorus) * hrnd(i, 91 + kind);
       worldAt(path, d, lat, hop, p); q.setFromAxisAngle(up, -Math.atan(cf.th) + (hrnd(i, 101 + kind) - 0.5) * 0.7 + Math.sin(beat * 0.5 + ph) * 0.08);
       s.setScalar(0.92 + hrnd(i, 111 + kind) * 0.2); put(im, i, pass(d));
     }
     im.instanceMatrix.needsUpdate = true; im.geometry.attributes.iFade.needsUpdate = true;
   });
-  E.crowdMat.color.setHex(0x5a5378).lerp(E.c2.setHex(0x6a2434), E.chorus);   // one colour: dusk violet, going blood red in a chorus
+  // the middle band carries on past the near crowd; the far field spreads wide over the hall floor out to the horizon
+  const field = (list, n, d0, len, latAt, salt) => list.forEach((im, kind) => {
+    for (let i = 0; i < n; i++){ const z0 = hrnd(i, salt + kind) * len, d = d0 + (((z0 - d0) % len) + len) % len, cf = frame(d), ph = hrnd(i, salt + 9 + kind) * 6.28;
+      worldAt(path, d, latAt(i, kind), Math.abs(Math.sin(beat + ph)) * 0.08, p); q.setFromAxisAngle(up, -Math.atan(cf.th) + (hrnd(i, salt + 5 + kind) - 0.5) * 0.7);
+      s.setScalar(0.92 + hrnd(i, salt + 7 + kind) * 0.2); put(im, i, 1); }
+    im.instanceMatrix.needsUpdate = true; });
+  const side = (i, kind, salt) => hrnd(i, salt + kind) < 0.5 ? -1 : 1;
+  // by distance from the camera: medium figures just outside the hall, then lighter ones, then flat silhouettes
+  field(E.crowdMid, HALL.crowdMid / 2, cst, 110, (i, k) => side(i, k, 130) * (13 + hrnd(i, 160 + k) * 22), 120);
+  // the silhouettes only move when they wrap round to the far end, so each is placed once per lap
+  { const d0 = cst, len = HALL.view, n = HALL.crowdSprites / 2;
+    E.sprites.forEach((S1, kind) => { let moved = false; const im = S1.im;
+      for (let i = 0; i < n; i++){ const z0 = hrnd(i, 400 + kind) * len, d = d0 + (((z0 - d0) % len) + len) % len;
+        if (S1.d[i] === d) continue; S1.d[i] = d; moved = true;
+        const beyond = d > cst + 170, sd = hrnd(i, 420 + kind) < 0.5 ? -1 : 1, r = hrnd(i, 440 + kind);   // past 170 m they fill every band; nearer, only the far field
+        const lat = sd * (beyond ? (hrnd(i, 410 + kind) < 0.15 ? 3.75 + hrnd(i, 430 + kind) * 2.1 : 9 + r * 130) : 70 + r * 70), cf = frame(d);
+        worldAt(path, d, lat, 0, p); q.setFromAxisAngle(up, -Math.atan(cf.th)); s.setScalar(0.9 + hrnd(i, 450 + kind) * 0.2); m4.compose(p, q, s); im.setMatrixAt(i, m4); }
+      if (moved) im.instanceMatrix.needsUpdate = true; S1.m.color.copy(E.farCrowdMat.color).multiplyScalar(0.8); }); }   // unlit cut-outs, toned to sit with the lit figures
+  field(E.crowdFar, HALL.crowdFar / 2, cst + 20, 150, (i, k) => side(i, k, 230) * (hrnd(i, 240 + k) < 0.3 ? 3.75 + hrnd(i, 250 + k) * 2.1 : 35 + hrnd(i, 260 + k) * 35), 220);
+  E.crowdMat.color.setHex(0x5a5378).lerp(E.c2.setHex(0x6a2434), E.chorus);
+  E.farCrowdMat.color.copy(E.crowdMat.color);   // one colour: dusk violet, going blood red in a chorus
 
   updateStrips(E, path, dist, pass);
   // the portal, always at the far end of the hall
-  const pd = dist + 78, pf = frame(pd); worldAt(path, pd, 0, 5.2, p); q.setFromAxisAngle(up, yawTo(-pf.th * pf.n, pf.n));
-  s.setScalar(11 * (1 + E.kick * 0.04)); a.copy(p); p.y -= 0.5 * 11 * 1.149; put(E.mesh.portal_ring, 0); E.mesh.portal_ring.instanceMatrix.needsUpdate = true;
+  const pd = dist + 185, pf = frame(pd); worldAt(path, pd, 0, 12, p); q.setFromAxisAngle(up, yawTo(-pf.th * pf.n, pf.n));
+  s.setScalar(26 * (1 + E.kick * 0.04)); a.copy(p); p.y -= 0.5 * 26 * 1.149; put(E.mesh.portal_ring, 0); E.mesh.portal_ring.instanceMatrix.needsUpdate = true;
   const fw = { x: pf.th * pf.n, z: -pf.n };   // along the track, away from the camera: the halo sits behind the black hole
-  E.hole.position.set(a.x - fw.x * 0.3, a.y, a.z - fw.z * 0.3); E.hole.quaternion.copy(q); E.hole.scale.setScalar(3.3);
-  E.halo.position.set(a.x + fw.x * 3, a.y, a.z + fw.z * 3); E.halo.quaternion.copy(q); E.halo.scale.setScalar(30 + 8 * E.kick + 8 * E.chorus);
+  E.hole.position.set(a.x - fw.x * 0.3, a.y, a.z - fw.z * 0.3); E.hole.quaternion.copy(q); E.hole.scale.setScalar(7.8);
+  E.halo.position.set(a.x + fw.x * 3, a.y, a.z + fw.z * 3); E.halo.quaternion.copy(q); E.halo.scale.setScalar(70 + 19 * E.kick + 19 * E.chorus);
   E.halo.material.opacity = 0.55 + 0.25 * E.chorus + 0.25 * E.kick;
 
   // colour: cool blue in the verses, blood red in the choruses
@@ -1375,7 +1439,7 @@ function updateEnv(path, dist, t, run){
   E.panes.material.color.setRGB(0.55 + 0.45 * c, 0.6 - 0.35 * c, 0.85 - 0.55 * c).multiplyScalar(0.75 + 0.35 * kick);
   E.amber.material.opacity = 0.55 + 0.35 * kick;
   if (E.hemi){ E.hemi.color.setHex(0xa8bcff).lerp(E.c2.setHex(0xff6a7a), c * 0.3); E.hemi.groundColor.setHex(0xb87a3a); E.hemi.intensity = 1.75; }
-  R.scene.fog.color.setHex(0x1a1430).lerp(E.c2.setHex(0x3a0c16), c);
+  R.scene.fog.color.setHex(HORIZON[0]).lerp(E.c2.setHex(HORIZON[1]), c);
   worldAt(path, dist + 10, 0, 4.5, E.strobe.position); E.strobe.color.copy(E.c1); E.strobe.intensity = kick * (14 + 40 * c);
   if (R.floor){ R.floor.lanes.color.setHex(0xffb24a); R.floor.lanes.opacity = 0.45 + 0.35 * kick; R.floor.bars.color.setHex(0xffb24a); R.floor.beats.color.setHex(0xffb24a); if (!R.floor.env) R.floor.ground.color.setHex(0x2f2838); }
 }
@@ -1392,16 +1456,18 @@ function buildWorld(path){
   const along = range(1);
   // festival ground, following the same hills and bends
   const stone = R.env && R.env.floor;   // in the hall: Flora's stone floor, with its amber cracks lit on the beat
-  const ground = { p: [], c: [], i: [], uv: stone ? [] : null }; ribbon(ground, range(2), -60, 60, -0.06, null);
+  const ground = { p: [], c: [], i: [], uv: stone ? [] : null };
+  if (stone){ ribbon(ground, along, -420, -half, -0.06, null); ribbon(ground, along, half, 420, -0.06, null); }   // the hall floor stops at the track's edges: nothing under the track to poke through it on hills
+  else ribbon(ground, range(2), -60, 60, -0.06, null);
   const groundMat = stone ? new T.MeshBasicMaterial({ map: R.env.floor.map, color: 0x625b6c, side: T.DoubleSide }) : new T.MeshBasicMaterial({ color: 0x180c36, side: T.DoubleSide }); mesh(ground, groundMat);
-  if (stone){ const gg = { p: [], c: [], i: [], uv: [] }; ribbon(gg, range(2), -60, 60, -0.05, null); mesh(gg, R.env.floor.glowGround); }
+  if (stone){ const gg = { p: [], c: [], i: [], uv: [] }; ribbon(gg, along, -420, -half, -0.05, null); ribbon(gg, along, half, 420, -0.05, null); mesh(gg, R.env.floor.glowGround); }
   // track surface: deep indigo when quiet, brighter violet when loud
   const surf = { p: [], c: [], i: [], uv: stone ? [] : null };
   ribbon(surf, along, -half, half, 0, (d, c) => { const e = path.energyAtBeat(pathAt(path, d).u);
     if (stone) c.setScalar(0.62 + 0.25 * e);   // the stone, a touch brighter where the song is loud
     else c.setRGB((38 + 72 * e) / 255, (30 - 4 * e) / 255, (104 + 24 * e) / 255, T.SRGBColorSpace); });
   mesh(surf, stone ? new T.MeshBasicMaterial({ map: R.env.floor.map, vertexColors: true, side: T.DoubleSide }) : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
-  if (stone){ const sg = { p: [], c: [], i: [], uv: [] }; ribbon(sg, along, -half, half, 0.004, null); mesh(sg, R.env.floor.glowTrack); }
+  if (stone){ const sg = { p: [], c: [], i: [], uv: [] }; ribbon(sg, along, -half, half, 0, null); mesh(sg, R.env.floor.glowTrack); }
   // lane lines and the orange edges (the edges pulse on the beat)
   const lanes = { p: [], c: [], i: [] }; for (const x of [-0.5, 0.5]) ribbon(lanes, along, x * CONFIG.laneWidth - 0.025, x * CONFIG.laneWidth + 0.025, 0.012, null);
   const lanesMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false }); mesh(lanes, lanesMat);
@@ -1473,9 +1539,15 @@ function drawZones(path, dist){
 }
 function drawSky(t, run, pulse){
   if (R && R.env){ const c = R.env.chorus, k = R.env.kick, stageX = cx - camX * s0 * 0.08;
-    let gr = bg.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, '#0b0a1f'); gr.addColorStop(1, c > 0.5 ? '#3a0d1c' : '#22183f'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
-    gr = bg.createRadialGradient(stageX, hor, 0, stageX, hor, W * 0.55); gr.addColorStop(0, 'rgba(255,40,50,' + (0.35 + 0.3 * c + 0.25 * k) + ')'); gr.addColorStop(1, 'rgba(255,40,50,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, W, H);
-    gr = bg.createLinearGradient(0, hor, 0, H); gr.addColorStop(0, '#1a1430'); gr.addColorStop(1, '#0a0812'); bg.fillStyle = gr; bg.fillRect(0, hor, W, H - hor);
+    const fc = '#' + R.scene.fog.color.getHexString(THREE.SRGBColorSpace);
+    // dark sky above, easing down to exactly the fog colour at the horizon and below it, so the far floor melts in
+    let gr = bg.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, '#08071a'); gr.addColorStop(1, fc); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
+    bg.fillStyle = fc; bg.fillRect(0, hor, W, H - hor);
+    // the portal's red glow, then the fog colour drawn back over the last stretch above the horizon so the glow eases into it
+    const gy = hor - H * 0.1; gr = bg.createRadialGradient(stageX, gy, 0, stageX, gy, W * 0.5);
+    gr.addColorStop(0, 'rgba(255,40,50,' + (0.3 + 0.3 * c + 0.2 * k) + ')'); gr.addColorStop(1, 'rgba(255,40,50,0)'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor);
+    const f = R.scene.fog.color, rgb = Math.round(Math.pow(f.r, 1 / 2.2) * 255) + ',' + Math.round(Math.pow(f.g, 1 / 2.2) * 255) + ',' + Math.round(Math.pow(f.b, 1 / 2.2) * 255);
+    gr = bg.createLinearGradient(0, hor - H * 0.09, 0, hor); gr.addColorStop(0, 'rgba(' + rgb + ',0)'); gr.addColorStop(1, 'rgba(' + rgb + ',1)'); bg.fillStyle = gr; bg.fillRect(0, hor - H * 0.09, W, H * 0.09 + 1);
     return; }
   let gr = bg.createLinearGradient(0, 0, 0, hor); gr.addColorStop(0, '#07041a'); gr.addColorStop(1, '#2c1157'); bg.fillStyle = gr; bg.fillRect(0, 0, W, hor + 1);
   const stageX = cx - camX * s0 * 0.08;
@@ -1502,7 +1574,8 @@ function render(){
   const cp = Math.cos(LENS.pitch) * 10; cam.lookAt(cam.position.x + fx * cp, cam.position.y - Math.sin(LENS.pitch) * 10 + q.g * CONFIG.track.pitchFollow * 10, cam.position.z + fz * cp);
   R.zoom += ((run ? path.paceAt(S.time) : 0.5) - R.zoom) * 0.07; zoomNow = 1 - CONFIG.track.zoom * (R.zoom - 0.5);
   if (Math.abs(cam.zoom - zoomNow) > 1e-4){ cam.zoom = zoomNow; cam.updateProjectionMatrix(); }
-  R.scene.fog.near = 42 + LENS.back; R.scene.fog.far = 64 + LENS.back;
+  if (R.env){ R.scene.fog.near = 30 + LENS.back; R.scene.fog.far = HALL.view; }   // in the hall: a long, slow fade into the dark at the horizon
+  else { R.scene.fog.near = 42 + LENS.back; R.scene.fog.far = 64 + LENS.back; }
   R.railMat.opacity = 0.5 + pulse * 0.45;
 
   // people on the track
@@ -1514,7 +1587,7 @@ function render(){
       worldAt(path, p.z, laneX(p.lane), 0, W.grp.position); W.gem.rotation.y = t * 2.5 + p.phase; W.gem.position.y = 1.15 + Math.sin(t * 4 + p.phase) * 0.12;
       W.gem.scale.setScalar(1 + S.beatPulse * 0.25); continue;
     }
-    const P = R.pool[used++], friendly = p.type === 'friendly', a = z < 0.3 ? clamp(0.25 + z / 1.6, 0, 1) : 1, pq = pathAt(path, p.z);
+    const P = R.pool[used++], friendly = p.type === 'friendly', a = (z < 0.3 ? clamp(0.25 + z / 1.6, 0, 1) : 1) * (R.env ? clamp((FAR + 6 - z) / 16, 0, 1) : 1), pq = pathAt(path, p.z);   // in the long hall view they fade in out of the distance
     P.grp.visible = true; worldAt(path, p.z, laneX(p.lane), 0, P.grp.position); P.grp.rotation.y = Math.PI - Math.atan(pq.th);
     let M = null;   // the copy on show: full detail within 22 m, the lighter one further down the track
     if (P.model){ const near = z < 22; M = (friendly ? P.model.kid : P.model.punk)[near ? 'hi' : 'lo'];

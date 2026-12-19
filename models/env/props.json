@@ -377,5 +377,198 @@
    0.5094,
    0.3771
   ]
+ },
+ "crowd_kid_mid": {
+  "file": "crowd_kid_mid.bin",
+  "verts": 208,
+  "tris": 450,
+  "index32": false,
+  "offsets": [
+   0,
+   2496,
+   3120,
+   3952,
+   4784
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.778,
+   1.625,
+   0.645
+  ],
+  "min": [
+   -0.39,
+   -0.0,
+   -0.317
+  ]
+ },
+ "crowd_kid_far": {
+  "file": "crowd_kid_far.bin",
+  "verts": 66,
+  "tris": 140,
+  "index32": false,
+  "offsets": [
+   0,
+   792,
+   992,
+   1256,
+   1520
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.778,
+   1.625,
+   0.645
+  ],
+  "min": [
+   -0.39,
+   -0.0,
+   -0.317
+  ]
+ },
+ "crowd_punk_mid": {
+  "file": "crowd_punk_mid.bin",
+  "verts": 227,
+  "tris": 450,
+  "index32": false,
+  "offsets": [
+   0,
+   2724,
+   3408,
+   4316,
+   5224
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.973,
+   1.856,
+   0.648
+  ],
+  "min": [
+   -0.489,
+   -0.002,
+   -0.323
+  ]
+ },
+ "crowd_punk_far": {
+  "file": "crowd_punk_far.bin",
+  "verts": 72,
+  "tris": 140,
+  "index32": false,
+  "offsets": [
+   0,
+   864,
+   1080,
+   1368,
+   1656
+  ],
+  "texture": null,
+  "glow": null,
+  "size": [
+   0.973,
+   1.856,
+   0.648
+  ],
+  "min": [
+   -0.489,
+   -0.002,
+   -0.323
+  ]
+ },
+ "pillar_lo": {
+  "file": "pillar_lo.bin",
+  "verts": 244,
+  "tris": 498,
+  "index32": false,
+  "offsets": [
+   0,
+   2928,
+   3660,
+   4636,
+   5612
+  ],
+  "texture": "pillar.jpg",
+  "glow": null,
+  "size": [
+   0.4849,
+   1.0644,
+   0.4638
+  ],
+  "min": [
+   -0.2422,
+   0.0001,
+   -0.2312
+  ],
+  "bbox": [
+   183,
+   671,
+   12,
+   1136
+  ]
+ },
+ "arch_lo": {
+  "file": "arch_lo.bin",
+  "verts": 293,
+  "tris": 598,
+  "index32": false,
+  "offsets": [
+   0,
+   3516,
+   4396,
+   5568,
+   6740
+  ],
+  "texture": "arch.jpg",
+  "glow": null,
+  "size": [
+   0.7483,
+   0.9754,
+   0.1925
+  ],
+  "min": [
+   -0.3759,
+   -0.0011,
+   -0.0985
+  ],
+  "bbox": [
+   54,
+   816,
+   47,
+   1040
+  ]
+ },
+ "plinth_strip_lo": {
+  "file": "plinth_strip_lo.bin",
+  "verts": 174,
+  "tris": 320,
+  "index32": false,
+  "offsets": [
+   0,
+   2088,
+   2612,
+   3308,
+   4004
+  ],
+  "texture": "plinth.jpg",
+  "glow": "plinth_glow.jpg",
+  "length": 0.80845,
+  "size": [
+   1,
+   0.5094,
+   0.3771
+  ]
+ },
+ "crowd_kid_sprite": {
+  "texture": "crowd_kid_sprite.png",
+  "aspect": 0.4922,
+  "height": 1.6247
+ },
+ "crowd_punk_sprite": {
+  "texture": "crowd_punk_sprite.png",
+  "aspect": 0.4922,
+  "height": 1.8536
  }
 }
