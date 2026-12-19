@@ -1214,7 +1214,8 @@ async function loadEnv(){
       const glowMat = () => { const m = new T.MeshBasicMaterial({ map: gl, color: 0xffa030, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide });
         m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep( fogNear, fogFar, vFogDepth );\n#endif'); };
         return m; };
-      E.floor = { map, glowTrack: glowMat(), glowGround: glowMat() }; }
+      E.floor = { map, glowTrack: glowMat(), glowGround: glowMat() };
+      Object.assign(E.floor.glowTrack, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 }); }   // drawn exactly on the track surface, always winning the depth test: no flicker
     // soft glows: amber at the pillar bases, blue panes in the wall windows, and the portal's halo
     const glowTex = (inner, outer) => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
       gr.addColorStop(0, inner); gr.addColorStop(0.45, outer); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); return new T.CanvasTexture(c); };
@@ -1438,16 +1439,18 @@ function buildWorld(path){
   const along = range(1);
   // festival ground, following the same hills and bends
   const stone = R.env && R.env.floor;   // in the hall: Flora's stone floor, with its amber cracks lit on the beat
-  const ground = { p: [], c: [], i: [], uv: stone ? [] : null }; ribbon(ground, range(2), stone ? -420 : -60, stone ? 420 : 60, -0.06, null);
+  const ground = { p: [], c: [], i: [], uv: stone ? [] : null };
+  if (stone){ ribbon(ground, along, -420, -half, -0.06, null); ribbon(ground, along, half, 420, -0.06, null); }   // the hall floor stops at the track's edges: nothing under the track to poke through it on hills
+  else ribbon(ground, range(2), -60, 60, -0.06, null);
   const groundMat = stone ? new T.MeshBasicMaterial({ map: R.env.floor.map, color: 0x625b6c, side: T.DoubleSide }) : new T.MeshBasicMaterial({ color: 0x180c36, side: T.DoubleSide }); mesh(ground, groundMat);
-  if (stone){ const gg = { p: [], c: [], i: [], uv: [] }; ribbon(gg, range(2), -420, 420, -0.05, null); mesh(gg, R.env.floor.glowGround); }
+  if (stone){ const gg = { p: [], c: [], i: [], uv: [] }; ribbon(gg, along, -420, -half, -0.05, null); ribbon(gg, along, half, 420, -0.05, null); mesh(gg, R.env.floor.glowGround); }
   // track surface: deep indigo when quiet, brighter violet when loud
   const surf = { p: [], c: [], i: [], uv: stone ? [] : null };
   ribbon(surf, along, -half, half, 0, (d, c) => { const e = path.energyAtBeat(pathAt(path, d).u);
     if (stone) c.setScalar(0.62 + 0.25 * e);   // the stone, a touch brighter where the song is loud
     else c.setRGB((38 + 72 * e) / 255, (30 - 4 * e) / 255, (104 + 24 * e) / 255, T.SRGBColorSpace); });
   mesh(surf, stone ? new T.MeshBasicMaterial({ map: R.env.floor.map, vertexColors: true, side: T.DoubleSide }) : new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }));
-  if (stone){ const sg = { p: [], c: [], i: [], uv: [] }; ribbon(sg, along, -half, half, 0.004, null); mesh(sg, R.env.floor.glowTrack); }
+  if (stone){ const sg = { p: [], c: [], i: [], uv: [] }; ribbon(sg, along, -half, half, 0, null); mesh(sg, R.env.floor.glowTrack); }
   // lane lines and the orange edges (the edges pulse on the beat)
   const lanes = { p: [], c: [], i: [] }; for (const x of [-0.5, 0.5]) ribbon(lanes, along, x * CONFIG.laneWidth - 0.025, x * CONFIG.laneWidth + 0.025, 0.012, null);
   const lanesMat = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false }); mesh(lanes, lanesMat);
