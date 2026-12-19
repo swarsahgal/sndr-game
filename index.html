@@ -1146,9 +1146,18 @@ function withFade(m){
 function withDistanceDark(m){
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= mix(1.0, 0.16, smoothstep(10.0, 170.0, vFogDepth));\n#endif\n#include <fog_fragment>'); };
+    sh.vertexShader = 'attribute float iDark;\nvarying float vDark;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDark = iDark;');
+    sh.fragmentShader = 'varying float vDark;\n' + sh.fragmentShader.replace('#include <fog_fragment>',
+      '#ifdef USE_FOG\n  gl_FragColor.rgb *= mix(1.0, 0.08, smoothstep(4.0 + vDark * 6.0, 70.0 + vDark * 22.0, vFogDepth));\n#endif\n#include <fog_fragment>'); };
   const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '-dark';
   return m;
+}
+// each crowd figure: its own shade and a slight warm or cool tint, and its own offset on where it starts to darken
+function crowdLook(T, im, n, salt){
+  const col = new T.Color(), dk = new Float32Array(n);
+  for (let i = 0; i < n; i++){ const b = 0.55 + hrnd(i, salt) * 0.75, tw = hrnd(i, salt + 1) * 2 - 1;
+    im.setColorAt(i, col.setRGB(b * (1 + tw * 0.1), b * (1 - Math.abs(tw) * 0.03), b * (1 - tw * 0.08))); dk[i] = hrnd(i, salt + 2) * 2 - 1; }
+  im.geometry.setAttribute('iDark', new T.InstancedBufferAttribute(dk, 1));
 }
 function fadeAttr(T, im, n){ const a = new T.InstancedBufferAttribute(new Float32Array(n).fill(1), 1); a.setUsage(T.DynamicDrawUsage); im.geometry.setAttribute('iFade', a); return a; }
 
@@ -1183,19 +1192,19 @@ async function loadEnv(){
     const cmat = withDistanceDark(withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 }))), crowd = [];
     for (const k of ['crowd_kid', 'crowd_punk']){ const M = meta[k], geo = propGeometry(T, M, await binFetch(base + M.file));
       const im = new T.InstancedMesh(geo, cmat, HALL.crowd / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, HALL.crowd / 2);
-      const col = new T.Color(); for (let i = 0; i < HALL.crowd / 2; i++) im.setColorAt(i, col.setScalar(0.75 + hrnd(i, k.length) * 0.5));
+      crowdLook(T, im, HALL.crowd / 2, 500 + k.length);
       R.scene.add(im); crowd.push(im); }
     // lighter crowds further out: a middle band, then a wide far field reaching toward the horizon
     const fmat = withDistanceDark(withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 })));   // same colour as the near crowd; distance does the darkening
     const tier = async (suffix, n) => Promise.all(['crowd_kid', 'crowd_punk'].map(async k => { const M = meta[k + suffix], geo = propGeometry(T, M, await binFetch(base + M.file));
       const im = new T.InstancedMesh(geo, fmat, n / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, n / 2);
-      const col = new T.Color(); for (let i = 0; i < n / 2; i++) im.setColorAt(i, col.setScalar(0.75 + hrnd(i, k.length + suffix.length) * 0.5)); R.scene.add(im); return im; }));
+      crowdLook(T, im, n / 2, 600 + k.length + suffix.length); R.scene.add(im); return im; }));
     E.crowdMid = await tier('_mid', HALL.crowdMid); E.crowdFar = await tier('_far', HALL.crowdFar); E.farCrowdMat = fmat;
     // furthest of all: flat back-view silhouettes, thousands of them, fading into the horizon
     const smat = new T.MeshBasicMaterial({ color: 0x2a2440, alphaTest: 0.5 }), sprites = [];
     for (const k of ['crowd_kid', 'crowd_punk']){ const S1 = meta[k + '_sprite'], g = new T.PlaneGeometry(S1.aspect * S1.height, S1.height); g.translate(0, S1.height / 2, 0);
       const m = withDistanceDark(smat.clone()); m.map = await tex(S1.texture, true); const n = HALL.crowdSprites / 2, im = new T.InstancedMesh(g, m, n); im.frustumCulled = false;
-      const col = new T.Color(); for (let i = 0; i < n; i++) im.setColorAt(i, col.setScalar(0.7 + hrnd(i, 300 + k.length) * 0.6));
+      crowdLook(T, im, n, 700 + k.length);
       R.scene.add(im); sprites.push({ im, m, d: new Float32Array(n).fill(NaN) }); }
     E.sprites = sprites;
     E.crowd = crowd; E.crowdMat = cmat;
