@@ -1142,6 +1142,14 @@ function withFade(m){
   const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '-fade';
   return m;
 }
+// the side crowd gets darker the further away it is, smoothly, so it sinks into the dark toward the horizon
+function withDistanceDark(m){
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= mix(1.0, 0.16, smoothstep(10.0, 170.0, vFogDepth));\n#endif\n#include <fog_fragment>'); };
+  const key = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => key() + '-dark';
+  return m;
+}
 function fadeAttr(T, im, n){ const a = new T.InstancedBufferAttribute(new Float32Array(n).fill(1), 1); a.setUsage(T.DynamicDrawUsage); im.geometry.setAttribute('iFade', a); return a; }
 
 /* ---------- the hall: a ruined gothic cathedral the track runs through (models/env) ----------
@@ -1172,13 +1180,13 @@ async function loadEnv(){
       E.mesh[k] = im; E.mats[k] = mat;
     }
     // the crowd along the sides: one-colour copies of the kid and the punk, backs to the camera, facing the portal
-    const cmat = withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 })), crowd = [];
+    const cmat = withDistanceDark(withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 }))), crowd = [];
     for (const k of ['crowd_kid', 'crowd_punk']){ const M = meta[k], geo = propGeometry(T, M, await binFetch(base + M.file));
       const im = new T.InstancedMesh(geo, cmat, HALL.crowd / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, HALL.crowd / 2);
       const col = new T.Color(); for (let i = 0; i < HALL.crowd / 2; i++) im.setColorAt(i, col.setScalar(0.75 + hrnd(i, k.length) * 0.5));
       R.scene.add(im); crowd.push(im); }
     // lighter crowds further out: a middle band, then a wide far field reaching toward the horizon
-    const fmat = withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 }));   // darker, so far figures read as silhouettes against the lit floor
+    const fmat = withDistanceDark(withFade(new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0 })));   // same colour as the near crowd; distance does the darkening
     const tier = async (suffix, n) => Promise.all(['crowd_kid', 'crowd_punk'].map(async k => { const M = meta[k + suffix], geo = propGeometry(T, M, await binFetch(base + M.file));
       const im = new T.InstancedMesh(geo, fmat, n / 2); im.frustumCulled = false; im.instanceMatrix.setUsage(T.DynamicDrawUsage); fadeAttr(T, im, n / 2);
       const col = new T.Color(); for (let i = 0; i < n / 2; i++) im.setColorAt(i, col.setScalar(0.75 + hrnd(i, k.length + suffix.length) * 0.5)); R.scene.add(im); return im; }));
@@ -1186,7 +1194,7 @@ async function loadEnv(){
     // furthest of all: flat back-view silhouettes, thousands of them, fading into the horizon
     const smat = new T.MeshBasicMaterial({ color: 0x2a2440, alphaTest: 0.5 }), sprites = [];
     for (const k of ['crowd_kid', 'crowd_punk']){ const S1 = meta[k + '_sprite'], g = new T.PlaneGeometry(S1.aspect * S1.height, S1.height); g.translate(0, S1.height / 2, 0);
-      const m = smat.clone(); m.map = await tex(S1.texture, true); const n = HALL.crowdSprites / 2, im = new T.InstancedMesh(g, m, n); im.frustumCulled = false;
+      const m = withDistanceDark(smat.clone()); m.map = await tex(S1.texture, true); const n = HALL.crowdSprites / 2, im = new T.InstancedMesh(g, m, n); im.frustumCulled = false;
       const col = new T.Color(); for (let i = 0; i < n; i++) im.setColorAt(i, col.setScalar(0.7 + hrnd(i, 300 + k.length) * 0.6));
       R.scene.add(im); sprites.push({ im, m, d: new Float32Array(n).fill(NaN) }); }
     E.sprites = sprites;
@@ -1371,7 +1379,7 @@ function updateEnv(path, dist, t, run){
     for (let i = 0; i < CN; i++){
       const z0 = hrnd(i, 31 + kind) * cspan, d = cst + (((z0 - cst) % cspan) + cspan) % cspan, gi = Math.round((d - z0) / cspan);
       const sd = hrnd(i, 41 + kind) < 0.5 ? -1 : 1, outer = hrnd(i, 51 + kind) < 0.35;
-      const lat = sd * (outer ? 8.6 + hrnd(i, 61 + kind) * 3.5 : 3.2 + hrnd(i, 71 + kind) * 2.6), cf = frame(d), ph = hrnd(i, 81 + kind) * 6.28;
+      const lat = sd * (outer ? 8.6 + hrnd(i, 61 + kind) * 3.5 : 3.75 + hrnd(i, 71 + kind) * 2.1), cf = frame(d), ph = hrnd(i, 81 + kind) * 6.28;
       const hop = Math.abs(Math.sin(beat + ph)) * 0.09 + E.kick * (0.12 + 0.2 * E.chorus) * hrnd(i, 91 + kind);
       worldAt(path, d, lat, hop, p); q.setFromAxisAngle(up, -Math.atan(cf.th) + (hrnd(i, 101 + kind) - 0.5) * 0.7 + Math.sin(beat * 0.5 + ph) * 0.08);
       s.setScalar(0.92 + hrnd(i, 111 + kind) * 0.2); put(im, i, pass(d));
@@ -1393,12 +1401,12 @@ function updateEnv(path, dist, t, run){
       for (let i = 0; i < n; i++){ const z0 = hrnd(i, 400 + kind) * len, d = d0 + (((z0 - d0) % len) + len) % len;
         if (S1.d[i] === d) continue; S1.d[i] = d; moved = true;
         const beyond = d > cst + 170, sd = hrnd(i, 420 + kind) < 0.5 ? -1 : 1, r = hrnd(i, 440 + kind);   // past 170 m they fill every band; nearer, only the far field
-        const lat = sd * (beyond ? (hrnd(i, 410 + kind) < 0.15 ? 3.2 + hrnd(i, 430 + kind) * 2.6 : 9 + r * 130) : 70 + r * 70), cf = frame(d);
+        const lat = sd * (beyond ? (hrnd(i, 410 + kind) < 0.15 ? 3.75 + hrnd(i, 430 + kind) * 2.1 : 9 + r * 130) : 70 + r * 70), cf = frame(d);
         worldAt(path, d, lat, 0, p); q.setFromAxisAngle(up, -Math.atan(cf.th)); s.setScalar(0.9 + hrnd(i, 450 + kind) * 0.2); m4.compose(p, q, s); im.setMatrixAt(i, m4); }
-      if (moved) im.instanceMatrix.needsUpdate = true; S1.m.color.copy(E.farCrowdMat.color).multiplyScalar(1.15); }); }
-  field(E.crowdFar, HALL.crowdFar / 2, cst + 20, 150, (i, k) => side(i, k, 230) * (hrnd(i, 240 + k) < 0.3 ? 3.2 + hrnd(i, 250 + k) * 2.6 : 35 + hrnd(i, 260 + k) * 35), 220);
+      if (moved) im.instanceMatrix.needsUpdate = true; S1.m.color.copy(E.farCrowdMat.color).multiplyScalar(0.8); }); }   // unlit cut-outs, toned to sit with the lit figures
+  field(E.crowdFar, HALL.crowdFar / 2, cst + 20, 150, (i, k) => side(i, k, 230) * (hrnd(i, 240 + k) < 0.3 ? 3.75 + hrnd(i, 250 + k) * 2.1 : 35 + hrnd(i, 260 + k) * 35), 220);
   E.crowdMat.color.setHex(0x5a5378).lerp(E.c2.setHex(0x6a2434), E.chorus);
-  E.farCrowdMat.color.setHex(0x221d34).lerp(E.c2.setHex(0x2e0e16), E.chorus);   // one colour: dusk violet, going blood red in a chorus
+  E.farCrowdMat.color.copy(E.crowdMat.color);   // one colour: dusk violet, going blood red in a chorus
 
   updateStrips(E, path, dist, pass);
   // the portal, always at the far end of the hall
