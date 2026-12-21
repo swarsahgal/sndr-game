@@ -922,6 +922,24 @@ async function loadModels(){
     }
     // the runner, always in full detail
     const run = charInstance(T, meta.runner, geo.runner.hi, charMaterial(T, tex.runner)), b = run.bones;
+    // SNDR shoes on the runner: Flora's toy model of the real shoe, coloured from the product renders, one on each
+    // shin (the skeleton ends at the shins, so each shoe rides its shin rigidly through the run, the jump and the landing)
+    try {
+      const SM = await (await fetch('models/sndr_shoe.json')).json(), sb = await (await fetch('models/' + SM.file)).arrayBuffer(), so = SM.offsets, sn = SM.verts, sg = new T.BufferGeometry();
+      sg.setAttribute('position', new T.BufferAttribute(new Float32Array(sb, so[0], sn * 3), 3));
+      sg.setAttribute('normal', new T.BufferAttribute(new Int8Array(sb, so[1], sn * 3), 3, true));
+      sg.setAttribute('uv', new T.BufferAttribute(new Uint16Array(sb, so[2], sn * 2), 2, true));
+      sg.setIndex(new T.BufferAttribute(SM.index32 ? new Uint32Array(sb, so[3], SM.tris * 3) : new Uint16Array(sb, so[3], SM.tris * 3), 1));
+      const stex = await new T.TextureLoader().loadAsync('models/' + SM.texture); stex.colorSpace = T.SRGBColorSpace; stex.anisotropy = 8;   // painted texture: crisp panel edges
+      const smat = new T.MeshStandardMaterial({ map: stex, roughness: 0.5, metalness: 0 });
+      for (const sd of ['L', 'R']){ const shin = b['shin.' + sd], k = sd === 'L' ? 1 : -1, sh = new T.Mesh(sg, smat);
+        sh.rotation.y = Math.PI / 2;                                   // the model's toe (+x) points where the runner faces (-z)
+        sh.scale.set(SHOE.scale, SHOE.scale, SHOE.scale * SHOE.width * k);   // the right shoe is the left one mirrored
+        const rest = meta.runner.bones.find(x => x.name === 'shin.' + sd).pos;   // the shin's rest position on the body
+        sh.position.set(k * SHOE.x - rest[0], SHOE.y - rest[1], SHOE.z - rest[2]);   // under the trouser leg, the collar round the cuff
+        sh.frustumCulled = false; shin.add(sh); }
+      run.shoes = smat;
+    } catch (e){ console.warn('SNDR shoes did not load', e); }
     const logo = new T.Mesh(new T.PlaneGeometry(0.5, 0.19), new T.MeshBasicMaterial({ map: labelTexture('SNDR', null, '#ff7a1a', 256, 96), transparent: true }));
     logo.position.set(0, 0.24, 0.3); logo.rotation.x = -0.35; logo.renderOrder = 3; b.chest.add(logo);   // on the back of the puffer, moves with it
     R.runBody.visible = false; R.runner.add(run.mesh); R.runModel = run;
@@ -1168,6 +1186,7 @@ function fadeAttr(T, im, n){ const a = new T.InstancedBufferAttribute(new Float3
    shards in between) and spike inward on the kicks; they glow blue in verses and red in choruses. The portal at the far end
    burns red */
 const FLOOR = { across: 9.6, along: 7.2 };
+const SHOE = { scale: 0.43, width: 1.3, x: 0.18, y: 0, z: -0.148 };   // the runner's shoes: size (to the old 40 cm sneakers), extra width, and where they sit
 const HORIZON = [0x17122a, 0x260a12];   // the dark the hall fades into: verse, chorus   // metres one stone tile covers (its 1152 x 864 picture)
 const HALL = { view: 285, strip: { modules: 42, farModules: 56, sx: 2.62, sy: 1.3, sz: 1.5, gap: 0.62 }, crowd: 160, crowdMid: 300, crowdFar: 760, crowdSprites: 3600, bay: 7, bays: 12, farBays: 17, ringGap: 9, rings: 9, perRing: 16, pillarLat: 7.2, archScale: 22, pillarH: 5.8, windowLat: 9.6 };
 async function loadEnv(){

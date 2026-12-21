@@ -1,0 +1,18 @@
+{
+ "file": "sndr_shoe.bin",
+ "texture": "sndr_shoe.png",
+ "verts": 12011,
+ "tris": 20000,
+ "index32": false,
+ "offsets": [
+  0,
+  144132,
+  180168,
+  228212
+ ],
+ "size": [
+  1.0893,
+  0.6089,
+  0.3951
+ ]
+}
