@@ -271,7 +271,7 @@
   "hi": {
    "file": "runner_hi.bin",
    "verts": 24904,
-   "tris": 49881,
+   "tris": 45334,
    "index32": false,
    "offsets": [
     0,
