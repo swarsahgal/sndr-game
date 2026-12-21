@@ -928,9 +928,10 @@ async function loadModels(){
       const SM = await (await fetch('models/sndr_shoe.json')).json(), sb = await (await fetch('models/' + SM.file)).arrayBuffer(), so = SM.offsets, sn = SM.verts, sg = new T.BufferGeometry();
       sg.setAttribute('position', new T.BufferAttribute(new Float32Array(sb, so[0], sn * 3), 3));
       sg.setAttribute('normal', new T.BufferAttribute(new Int8Array(sb, so[1], sn * 3), 3, true));
-      sg.setAttribute('color', new T.BufferAttribute(new Uint8Array(sb, so[2], sn * 3), 3, true));
-      sg.setIndex(new T.BufferAttribute(sn > 65535 ? new Uint32Array(sb, so[3], SM.tris * 3) : new Uint16Array(sb, so[3], SM.tris * 3), 1));
-      const smat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
+      sg.setAttribute('uv', new T.BufferAttribute(new Uint16Array(sb, so[2], sn * 2), 2, true));
+      sg.setIndex(new T.BufferAttribute(SM.index32 ? new Uint32Array(sb, so[3], SM.tris * 3) : new Uint16Array(sb, so[3], SM.tris * 3), 1));
+      const stex = await new T.TextureLoader().loadAsync('models/' + SM.texture); stex.colorSpace = T.SRGBColorSpace; stex.anisotropy = 8;   // painted texture: crisp panel edges
+      const smat = new T.MeshStandardMaterial({ map: stex, roughness: 0.5, metalness: 0 });
       for (const sd of ['L', 'R']){ const shin = b['shin.' + sd], k = sd === 'L' ? 1 : -1, sh = new T.Mesh(sg, smat);
         sh.rotation.y = Math.PI / 2;                                   // the model's toe (+x) points where the runner faces (-z)
         sh.scale.set(SHOE.scale, SHOE.scale, SHOE.scale * SHOE.width * k);   // the right shoe is the left one mirrored
