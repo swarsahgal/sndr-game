@@ -65,6 +65,55 @@
     scrollbar-width:none; -ms-overflow-style:none; touch-action:pan-y; align-content:start; padding-bottom:18px; margin-bottom:0;
     -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent); mask-image:linear-gradient(to bottom,#000 calc(100% - 22px),transparent); }
   #menu .tracks::-webkit-scrollbar { display:none; width:0; height:0; }
+  /* loadout: the entry card on the menu, and the screen itself (runner on stage, panel beside them) */
+  .lo-card { width:100%; text-align:left; background:#1a1438; border:1.5px solid var(--orange); border-radius:12px; padding:11px 14px; margin:14px 0 2px;
+    display:grid; grid-template-columns:1fr auto; gap:1px 12px; align-items:center; }
+  .lo-card:hover, .lo-card:focus-visible { background:#2a1d4a; outline:none; }
+  .lo-card .eyebrow { font-size:10px; }
+  .lo-card b { font-size:16px; text-transform:uppercase; letter-spacing:.04em; }
+  .lo-card small { color:#9d94c2; font-size:12px; grid-column:1; }
+  .lo-card .go { grid-row:1 / span 3; grid-column:2; color:var(--orange); font-weight:900; font-size:20px; }
+  #loadout { justify-content:flex-end; background:linear-gradient(90deg, rgba(11,7,32,0) 34%, rgba(11,7,32,.55) 52%, rgba(11,7,32,.9) 66%); backdrop-filter:none; padding:24px 28px; }
+  #loadout .panel { width:min(420px, 100%); scrollbar-width:none; }
+  #loadout .panel::-webkit-scrollbar { display:none; }
+  #loadout h1 { margin-bottom:10px; }
+  .lo-stage { position:absolute; inset:0; cursor:grab; touch-action:none; }
+  .lo-stage:active { cursor:grabbing; }
+  .lo-stage .hint { position:absolute; left:0; right:min(476px, 45%); bottom:22px; text-align:center; pointer-events:none; }
+  #loadout .panel { position:relative; }
+  .lo-custom { display:flex; align-items:center; gap:10px; width:100%; background:transparent; border:1.5px dashed #3a3168; border-radius:12px; padding:9px 12px;
+    color:#6f6796; font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; margin-bottom:14px; cursor:default; }
+  .lo-custom .medal { padding:3px 9px; font-size:10px; margin-left:auto; }
+  .lo-slots { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-bottom:12px; }
+  .lo-slot { background:#1a1438; border:1.5px solid #3a3168; border-radius:10px; padding:8px 8px 7px; text-align:left; min-width:0; }
+  .lo-slot span { display:block; font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:#9d94c2; font-weight:700; }
+  .lo-slot b { display:block; font-size:12.5px; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .lo-slot b.empty { color:#6f6796; font-weight:600; }
+  .lo-slot[aria-pressed="true"] { border-color:var(--orange); background:#2a1d4a; }
+  .lo-slot[aria-pressed="true"] span { color:var(--orange); }
+  .lo-slot:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .lo-note { font-size:12px; color:#9d94c2; margin:0 0 10px; min-height:0; }
+  .lo-sockets { display:flex; gap:8px; align-items:center; margin:0 0 12px; }
+  .lo-sockets > span { font-size:12px; color:#9d94c2; margin-right:4px; }
+  .lo-socket { width:42px; height:42px; border-radius:50%; border:1.5px dashed #5a4f94; background:transparent; color:#6f6796; font-size:18px; font-weight:800; display:grid; place-items:center; }
+  .lo-socket.on { border-style:solid; border-color:var(--orange); color:#fff; background:#2a1d4a; }
+  .lo-socket:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .lo-items { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+  .gear { text-align:left; background:#1a1438; border:1.5px solid #3a3168; border-radius:12px; padding:10px 11px; display:grid; grid-template-columns:auto 1fr; gap:1px 10px; align-items:center; min-width:0; }
+  .gear:hover:not(:disabled), .gear:focus-visible { border-color:#5a4f94; outline:none; }
+  .gear[aria-pressed="true"] { border-color:var(--orange); background:#2a1d4a; }
+  .gear:disabled { cursor:default; opacity:.55; }
+  .gear .sw { grid-row:1 / span 3; width:34px; height:34px; border-radius:50%; display:grid; place-items:center; font-size:16px; font-weight:900; color:#fff; box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.12); }
+  .gear b { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .gear small { color:#9d94c2; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .gear .tag { font-size:10px; letter-spacing:.12em; text-transform:uppercase; font-weight:800; color:#6f6796; margin-top:2px; }
+  .gear[aria-pressed="true"] .tag { color:var(--orange); }
+  @media (max-aspect-ratio: 1/1) {
+    #loadout { align-items:flex-end; justify-content:center; padding:12px; background:linear-gradient(180deg, rgba(11,7,32,0) 44%, rgba(11,7,32,.6) 53%, rgba(11,7,32,.92) 60%); }
+    #loadout .panel { max-height:56%; }
+    #loadout h1 { font-size:30px; margin:6px 0 8px; } #loadout h1 br { display:none; }
+    .lo-stage .hint { top:14px; bottom:auto; right:0; }
+  }
   #mute { position:fixed; top:10px; right:10px; background:rgba(26,20,56,.8); border-radius:8px; padding:7px 10px; font-size:12px; color:#cfc7e6; z-index:5; }
 </style>
 </head>
@@ -85,12 +134,27 @@
       <span><i class="dot" style="background:var(--blue)"></i>friendly, hand up: run into them</span>
       <span><i class="dot" style="background:var(--red)"></i>won't budge: go around</span>
     </div>
+    <button class="lo-card" id="loOpen"><span class="eyebrow">Your runner</span><b>Loadout</b><small id="loSummary"></small><span class="go" aria-hidden="true">→</span></button>
     <div class="tracks" id="tracks"></div>
     <div class="diff" id="diff" hidden><span>Difficulty:</span><div class="seg" id="seg"></div></div>
     <button class="drop" id="pick"><b>+ Add a song</b><small id="pickStatus">Choose or drop an audio file (mp3, wav, m4a). It is saved in this browser, so you only add it once. Nothing is uploaded.</small></button>
     <button class="forget" id="forget" hidden>Forget saved songs</button>
     <input type="file" id="file" accept="audio/*" hidden>
     <div class="hint">Move the mouse or trackpad to steer. ← → or A / D also work. On a phone: slide your finger left and right. Esc pauses.</div>
+  </div>
+</div>
+
+<div class="overlay" id="loadout" hidden>
+  <div class="lo-stage" id="loStage"><div class="hint">Drag to turn your runner</div></div>
+  <div class="panel">
+    <div class="eyebrow">Loadout</div>
+    <h1>Your <br>runner</h1>
+    <button class="lo-custom" disabled>Customise runner <span class="medal">Soon</span></button>
+    <div class="lo-slots" id="loSlots"></div>
+    <div class="lo-sockets" id="loSockets" hidden></div>
+    <p class="lo-note" id="loNote" hidden></p>
+    <div class="lo-items" id="loItems"></div>
+    <div class="row"><button class="btn" id="loDone">Done</button></div>
   </div>
 </div>
 
@@ -940,10 +1004,49 @@ async function loadModels(){
         sh.frustumCulled = false; shin.add(sh); }
       run.shoes = smat;
     } catch (e){ console.warn('SNDR shoes did not load', e); }
+    try { buildGear(T, run); } catch (e){ console.warn('loadout gear did not build', e); }
     const logo = new T.Mesh(new T.PlaneGeometry(0.5, 0.19), new T.MeshBasicMaterial({ map: labelTexture('SNDR', null, '#ff7a1a', 256, 96), transparent: true }));
     logo.position.set(0, 0.24, 0.3); logo.rotation.x = -0.35; logo.renderOrder = 3; b.chest.add(logo);   // on the back of the puffer, moves with it
     R.runBody.visible = false; R.runner.add(run.mesh); R.runModel = run;
   } catch (e){ console.warn('character models did not load; keeping the simple shapes', e); }
+}
+/* loadout gear on the runner: placeholder bracelets, charms and eyewear, built once and switched by applyGear().
+   Positions are in each bone's own space, measured from the runner model (left wrist, face front) */
+function buildGear(T, run){
+  const b = run.bones, G = { bands: {}, charms: [], eyes: {} }, std = (color, o) => new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.45, metalness: 0 }, o || {}));
+  const wrist = new T.Group(); wrist.position.set(0.012, -0.215, -0.104); wrist.rotation.x = 0.08; b['foreArm.L'].add(wrist); G.wrist = wrist;
+  const R0 = 0.088;
+  { const g = new T.Group(), bead = new T.SphereGeometry(0.019, 12, 8), N = 15;   // beaded: a ring of glass beads
+    G.beadMats = [std(0xff7a1a, { roughness: 0.25 }), std(0x0b0720, { roughness: 0.25 })];
+    for (let i = 0; i < N; i++){ const m = new T.Mesh(bead, G.beadMats[i % 3 === 2 ? 1 : 0]), a = i / N * Math.PI * 2; m.position.set(Math.cos(a) * R0, 0, Math.sin(a) * R0); g.add(m); }
+    G.bands.beads = g; }
+  { const g = new T.Group(), link = new T.TorusGeometry(0.016, 0.005, 6, 12), mat = std(0xd6d9e0, { metalness: 0.9, roughness: 0.25 }), N = 18;   // chain: interlocking links
+    for (let i = 0; i < N; i++){ const m = new T.Mesh(link, mat), a = i / N * Math.PI * 2; m.position.set(Math.cos(a) * R0, 0, Math.sin(a) * R0); m.rotation.y = -a; if (i % 2) m.rotation.x = Math.PI / 2; g.add(m); }
+    G.bands.chain = g; }
+  { const g = new T.Group(), mat = std(0x4db2ff, { roughness: 0.8 });   // rope: two twisted cords
+    for (const ph of [0, Math.PI]){ const pts = []; for (let i = 0; i <= 96; i++){ const a = i / 96 * Math.PI * 2, tw = a * 7 + ph; pts.push(new T.Vector3(Math.cos(a) * (R0 + Math.cos(tw) * 0.006), Math.sin(tw) * 0.006, Math.sin(a) * (R0 + Math.cos(tw) * 0.006))); }
+      g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts, true), 96, 0.0085, 6, true), mat)); }
+    G.bands.rope = g; }
+  for (const k in G.bands) wrist.add(G.bands[k]);
+  // three charm hooks on the outside of the bracelet, hanging just below it
+  const CH = { note: [new T.OctahedronGeometry(0.026), 0xff7a1a], bolt: [new T.TetrahedronGeometry(0.03), 0xffd23f], star: [new T.IcosahedronGeometry(0.024), 0x4db2ff], heart: [new T.DodecahedronGeometry(0.024), 0xff4d5e] };
+  G.charmGeo = CH;
+  for (let i = 0; i < 3; i++){ const a = Math.PI * (0.05 + i * 0.32), m = new T.Mesh(CH.note[0], std(0xffffff, { roughness: 0.3, metalness: 0.2 }));
+    m.position.set(Math.cos(a) * (R0 + 0.022), -0.032, -Math.sin(a) * (R0 + 0.022)); wrist.add(m); G.charms.push(m); }
+  // eyewear, on the head bone, over the runner's own goggles: about 0.17 m up and 0.33 m ahead of it
+  const face = new T.Group(); face.position.set(0, 0.168, -0.335); b.head.add(face);
+  { const g = new T.Group(), frame = std(0x0b0720, { roughness: 0.35 }), lens = std(0x1a1438, { roughness: 0.08, metalness: 0.6 });   // round shades
+    for (const sx of [-1, 1]){ const rim = new T.Mesh(new T.TorusGeometry(0.092, 0.015, 8, 28), frame); rim.position.set(sx * 0.128, 0, -0.012); g.add(rim);
+      const l = new T.Mesh(new T.CircleGeometry(0.088, 28), lens); l.position.set(sx * 0.128, 0, -0.016); l.rotation.y = Math.PI; g.add(l);
+      const arm = new T.Mesh(new T.BoxGeometry(0.016, 0.018, 0.24), frame); arm.position.set(sx * 0.232, 0.01, 0.11); g.add(arm); }
+    const br = new T.Mesh(new T.TorusGeometry(0.036, 0.011, 6, 12, Math.PI), frame); br.position.set(0, 0.02, -0.012); g.add(br);
+    G.eyes.shades = g; }
+  { const g = new T.Group(), mat = std(0xff7a1a, { roughness: 0.2, metalness: 0.3, side: T.DoubleSide });   // wraparound visor
+    const v = new T.Mesh(new T.CylinderGeometry(0.34, 0.34, 0.12, 40, 1, true, Math.PI * 0.72, Math.PI * 0.56), mat); v.position.z = 0.31; g.add(v);
+    const top = new T.Mesh(new T.CylinderGeometry(0.345, 0.345, 0.016, 40, 1, true, Math.PI * 0.72, Math.PI * 0.56), std(0x0b0720)); top.position.set(0, 0.066, 0.31); g.add(top);
+    G.eyes.visor = g; }
+  for (const k in G.eyes) face.add(G.eyes[k]);
+  R.gear = G; applyGear();
 }
 function initGL(){
   const T = THREE;
@@ -1578,9 +1681,32 @@ function drawSky(t, run, pulse){
 }
 function screenOf(path, d, lat, y){ worldAt(path, d, lat, y, R.v2).project(R.camera); return { x: (R.v2.x + 1) / 2 * W, y: (1 - R.v2.y) / 2 * H }; }
 
+/* the loadout stage: the runner a few metres down the hall, turned to face the camera, idling to a slow beat.
+   On a wide screen they stand left of the panel; on a tall one, above it */
+const STAGE = { ahead: 3.3, camH: 0.95, look: 0.86, side: 0.5, low: 0.5, zoom: 2.2, zoomTall: 1.25 };
+function showcase(path, dist, t){
+  const cam = R.camera, q = pathAt(path, dist + STAGE.ahead), n = 1 / Math.sqrt(1 + q.th * q.th), fx = q.th * n, fz = -n, rx = n, rz = q.th * n;
+  worldAt(path, dist + STAGE.ahead, 0, 0, R.runner.position);
+  if (!S.spinDrag) S.spinVel *= 0.94; S.spin += S.spinVel;
+  R.runner.rotation.set(0, Math.PI - Math.atan(q.th) + S.spin + Math.sin(t * 0.6) * 0.18, 0);
+  const p = R.runner.position, wide = W > H * 1.05;
+  cam.position.set(p.x - fx * STAGE.ahead, p.y + STAGE.camH, p.z - fz * STAGE.ahead);
+  const side = wide ? STAGE.side : 0, low = wide ? 0 : STAGE.low;
+  cam.lookAt(p.x + rx * side, p.y + STAGE.look - low, p.z + rz * side);
+  const z = wide ? STAGE.zoom : STAGE.zoomTall; if (cam.zoom !== z){ cam.zoom = z; cam.updateProjectionMatrix(); }
+  R.runner.rotation.z = 0; R.runBody.position.y = 0;
+  if (R.runModel){   // idle: arms by the sides, weight shifting, a little bounce on a slow beat, looking around
+    const b = R.runModel.bones, beat = t * Math.PI * 1.9;
+    for (const side of ['L', 'R']){ const k = side === 'L' ? 1 : -1;
+      b['thigh.' + side].rotation.x = 0; b['shin.' + side].rotation.x = 0;
+      b['upperArm.' + side].rotation.x = 0.06; b['upperArm.' + side].rotation.z = -k * (0.14 + Math.sin(t * 1.6) * 0.02); b['foreArm.' + side].rotation.x = -0.35; }
+    b.chest.rotation.x = 0.03 + Math.sin(t * 1.6) * 0.02; b.head.rotation.x = 0.02; b.head.rotation.y = Math.sin(t * 0.45) * 0.22;
+    R.runModel.mesh.position.y = Math.abs(Math.sin(beat)) * 0.025;
+  }
+}
 function render(){
   const run = S.mode !== 'menu', t = run ? S.time : performance.now() / 1000, pulse = run ? S.beatPulse * (0.35 + 0.9 * S.vibe) : 0, path = S.path;
-  const dist = run ? S.dist : (t * 5) % Math.max(50, path.total - 80);
+  const dist = run ? S.dist : S.showcase ? S.showDist : (t * 5) % Math.max(50, path.total - 80);
   camX = (run ? S.x : 0) * 0.55;
   drawSky(t, run, pulse);
   g.clearRect(0, 0, W, H);
@@ -1657,7 +1783,8 @@ function render(){
   }
 
   // the runner
-  R.runner.visible = run;
+  R.runner.visible = run || !!S.showcase;
+  if (!run && S.showcase) showcase(path, dist, t);
   if (run){
     const st = S.stumble / CONFIG.stumbleTime, ph = S.runPhase;
     const jk = S.air > 0 ? S.air / S.airDur : 0, jy = 4 * S.airH * jk * (1 - jk);   // jump arc
@@ -1781,6 +1908,108 @@ function setPaused(on){
 function checkResume(){ if (S.paused && S.resumeAt && performance.now() >= S.resumeAt){ S.paused = false; S.resumeAt = 0; Sound.resume(); } }
 function toMenu(){ endEl.hidden = true; menuEl.hidden = false; S.mode = 'menu'; S.paused = false; cv.style.cursor = ''; Sound.resume(); Sound.stopSong(); }
 function start(track){ Sound.init(); Sound.resume(); cv.style.cursor = 'none'; menuEl.hidden = true; endEl.hidden = true; resetRun(track); }
+/* ---------- loadout ----------
+   What the runner wears. Only the SNDR shoe is real so far; bracelets, charms and eyewear are placeholder 3D gear to try the flow.
+   Saved in this browser. `locked` items show what's coming */
+const GEAR = {
+  shoes: [
+    { id: 'toy01', name: 'SNDR Toy 01', sub: 'Ember colourway', sw: 'linear-gradient(135deg,#c2361a 0 45%,#1a1418 45% 62%,#e8dccb 62%)' },
+    { id: 'toy01-night', name: 'SNDR Toy 01', sub: 'Midnight · soon', sw: 'linear-gradient(135deg,#2b2f6b 0 45%,#0b0720 45% 62%,#9aa0c8 62%)', locked: true },
+    { id: 'hi01', name: 'SNDR Hi', sub: 'High-top · soon', sw: 'linear-gradient(135deg,#ff7a1a 0 50%,#f4efe6 50%)', locked: true },
+  ],
+  bracelet: [
+    { id: 'none', name: 'None', sub: 'Bare wrist', sw: 'transparent' },
+    { id: 'beads', name: 'Beaded', sub: 'Orange glass', sw: 'radial-gradient(circle at 35% 35%,#ffb27a,#ff7a1a 60%)' },
+    { id: 'chain', name: 'Chain', sub: 'Polished silver', sw: 'radial-gradient(circle at 35% 35%,#fff,#a9adb8 65%)' },
+    { id: 'rope', name: 'Rope', sub: 'Festival blue', sw: 'radial-gradient(circle at 35% 35%,#a6d8ff,#4db2ff 60%)' },
+  ],
+  charms: [
+    { id: 'note', name: 'Note', sub: 'Orange', glyph: '♪', sw: '#ff7a1a' },
+    { id: 'bolt', name: 'Bolt', sub: 'Yellow', glyph: 'ϟ', sw: '#e0a800' },
+    { id: 'star', name: 'Star', sub: 'Blue', glyph: '★', sw: '#4db2ff' },
+    { id: 'heart', name: 'Heart', sub: 'PLUR · soon', glyph: '♥', sw: '#ff4d5e', locked: true },
+  ],
+  eyewear: [
+    { id: 'none', name: 'None', sub: 'Stock goggles', sw: 'transparent' },
+    { id: 'shades', name: 'Shades', sub: 'Round, smoked', sw: 'radial-gradient(circle,#1a1438 55%,#0b0720 58%)' },
+    { id: 'visor', name: 'Visor', sub: 'Orange wrap', sw: 'linear-gradient(180deg,#0b0720 0 22%,#ff7a1a 22%)' },
+    { id: 'goggles', name: 'Rave goggles', sub: 'Soon', sw: 'linear-gradient(90deg,#ff4d5e,#4db2ff)', locked: true },
+  ],
+};
+const LO_SLOTS = [['shoes', 'Shoes'], ['bracelet', 'Bracelet'], ['charms', 'Charms'], ['eyewear', 'Eyewear']];
+const LO = (() => { const d = { shoes: 'toy01', bracelet: 'beads', charms: ['note', null, null], eyewear: 'none' };
+  try { const v = JSON.parse(localStorage.getItem('sndr-loadout') || 'null'); if (v) Object.assign(d, v); } catch (e) {}
+  if (!Array.isArray(d.charms) || d.charms.length !== 3) d.charms = [null, null, null]; return d; })();
+const loEl = document.getElementById('loadout'), loSlotsEl = document.getElementById('loSlots'), loItemsEl = document.getElementById('loItems'),
+  loSocketsEl = document.getElementById('loSockets'), loNoteEl = document.getElementById('loNote'), loSummaryEl = document.getElementById('loSummary');
+let loTab = 'shoes';
+const gearOf = (cat, id) => GEAR[cat].find(g => g.id === id);
+function applyGear(){   // put the equipped gear on the 3D runner
+  const G = R && R.gear; if (!G) return;
+  for (const k in G.bands) G.bands[k].visible = LO.bracelet === k;
+  const hasBand = LO.bracelet !== 'none';
+  G.charms.forEach((m, i) => { const c = hasBand && LO.charms[i] && G.charmGeo[LO.charms[i]]; m.visible = !!c; if (c){ m.geometry = c[0]; m.material.color.setHex(c[1]); } });
+  for (const k in G.eyes) G.eyes[k].visible = LO.eyewear === k;
+}
+function saveLoadout(){ try { localStorage.setItem('sndr-loadout', JSON.stringify(LO)); } catch (e) {} applyGear(); drawLoadout(); }
+function loSummary(){
+  const ch = LO.charms.filter(Boolean).length, br = gearOf('bracelet', LO.bracelet), ey = gearOf('eyewear', LO.eyewear);
+  loSummaryEl.textContent = [gearOf('shoes', LO.shoes).name, br.id === 'none' ? 'no bracelet' : br.name + (ch ? ' + ' + ch + (ch > 1 ? ' charms' : ' charm') : ''), ey.id === 'none' ? 'no eyewear' : ey.name].join(' · ');
+}
+function gearCard(cat, g, on, tag, click){
+  const b = document.createElement('button'); b.className = 'gear'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.disabled = !!g.locked;
+  b.innerHTML = '<span class="sw"></span><b></b><small></small><span class="tag"></span>';
+  const sw = b.querySelector('.sw'); sw.style.background = g.sw; if (g.glyph) sw.textContent = g.glyph;
+  if (g.sw === 'transparent'){ sw.style.boxShadow = 'inset 0 0 0 1.5px #5a4f94'; sw.textContent = '–'; sw.style.color = '#6f6796'; }
+  b.querySelector('b').textContent = g.name; b.querySelector('small').textContent = g.sub; b.querySelector('.tag').textContent = g.locked ? 'Locked' : tag;
+  if (!g.locked) b.addEventListener('click', click); return b;
+}
+function drawLoadout(){
+  loSummary();
+  loSlotsEl.replaceChildren(...LO_SLOTS.map(([cat, label]) => {
+    const b = document.createElement('button'); b.className = 'lo-slot'; b.setAttribute('aria-pressed', loTab === cat ? 'true' : 'false');
+    let val, empty = false;
+    if (cat === 'charms'){ const n = LO.charms.filter(Boolean).length; val = n ? n + ' of 3' : 'None'; empty = !n; }
+    else { const g = gearOf(cat, LO[cat]); val = g.name; empty = g.id === 'none'; }
+    b.innerHTML = '<span></span><b></b>'; b.querySelector('span').textContent = label; const v = b.querySelector('b'); v.textContent = val; if (empty) v.className = 'empty';
+    b.addEventListener('click', () => { loTab = cat; drawLoadout(); }); return b;
+  }));
+  const charms = loTab === 'charms', noBand = LO.bracelet === 'none';
+  loSocketsEl.hidden = !charms; loNoteEl.hidden = !(charms && noBand);
+  if (charms){
+    const lab = document.createElement('span'); lab.textContent = 'On the bracelet';
+    loSocketsEl.replaceChildren(lab, ...LO.charms.map((id, i) => { const g = id && gearOf('charms', id), s = document.createElement('button');
+      s.className = 'lo-socket' + (g ? ' on' : ''); s.textContent = g ? g.glyph : '+'; s.title = g ? 'Take off ' + g.name : 'Empty charm slot';
+      if (g){ s.style.color = g.sw; s.addEventListener('click', () => { LO.charms[i] = null; saveLoadout(); }); }
+      return s; }));
+    loNoteEl.textContent = 'Put on a bracelet to wear charms.';
+  }
+  loItemsEl.replaceChildren(...GEAR[loTab].map(g => {
+    if (loTab === 'charms'){ const on = LO.charms.includes(g.id), full = !LO.charms.includes(null);
+      const c = gearCard('charms', g, on, on ? 'On' : full ? 'Slots full' : 'Add', () => {
+        const i = LO.charms.indexOf(g.id);
+        if (i >= 0) LO.charms[i] = null; else { const e = LO.charms.indexOf(null); if (e < 0 || noBand) return; LO.charms[e] = g.id; }
+        saveLoadout(); });
+      if (noBand && !on) c.disabled = true; return c; }
+    const on = LO[loTab] === g.id;
+    return gearCard(loTab, g, on, on ? 'Equipped' : 'Equip', () => { LO[loTab] = g.id; saveLoadout(); });
+  }));
+}
+function openLoadout(){
+  S.showDist = (performance.now() / 1000 * 5) % Math.max(50, (S.path ? S.path.total : 130) - 80);   // hold the hall where the menu flythrough was
+  S.showcase = true; S.spin = 0; S.spinVel = 0; menuEl.hidden = true; loEl.hidden = false; drawLoadout();
+}
+function closeLoadout(){ S.showcase = false; loEl.hidden = true; menuEl.hidden = false; loSummary(); }
+document.getElementById('loOpen').addEventListener('click', openLoadout);
+document.getElementById('loDone').addEventListener('click', closeLoadout);
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && S.showcase){ closeLoadout(); e.preventDefault(); } });
+{ // drag the stage to turn the runner; let go and they keep spinning a little
+  const st = document.getElementById('loStage'); let lx = 0;
+  st.addEventListener('pointerdown', e => { S.spinDrag = true; lx = e.clientX; st.setPointerCapture(e.pointerId); });
+  st.addEventListener('pointermove', e => { if (!S.spinDrag) return; const d = (e.clientX - lx) * 0.012; lx = e.clientX; S.spin += d; S.spinVel = d * 0.6; });
+  const up = () => { S.spinDrag = false; }; st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+}
+loSummary();
 const tracksEl = document.getElementById('tracks');
 function trackCard(tr){
   const b = document.createElement('button'); b.className = 'track';
