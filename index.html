@@ -1014,9 +1014,9 @@ async function loadModels(){
    Positions are in each bone's own space, measured from the runner model (left wrist, face front) */
 function buildGear(T, run){
   const b = run.bones, G = { bands: {}, charms: [], eyes: {} }, std = (color, o) => new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.45, metalness: 0 }, o || {}));
-  // on the wrist: the top of the glove, just under the puffer's cuff (measured from the model: centre 0.405, 0.643, -0.097)
-  const wrist = new T.Group(); wrist.position.set(0.015, -0.147, -0.097); wrist.rotation.x = 0.06; b['foreArm.L'].add(wrist); G.wrist = wrist;
-  const R0 = 0.083;
+  // on the wrist: the top of the glove, just under the puffer's cuff (measured from the model: centre 0.402, 0.675, -0.088)
+  const wrist = new T.Group(); wrist.position.set(0.012, -0.115, -0.088); wrist.rotation.x = 0.06; b['foreArm.L'].add(wrist); G.wrist = wrist;
+  const R0 = 0.094;
   { const g = new T.Group(), bead = new T.SphereGeometry(0.019, 12, 8), N = 15;   // beaded: a ring of glass beads
     G.beadMats = [std(0xff7a1a, { roughness: 0.25 }), std(0x0b0720, { roughness: 0.25 })];
     for (let i = 0; i < N; i++){ const m = new T.Mesh(bead, G.beadMats[i % 3 === 2 ? 1 : 0]), a = i / N * Math.PI * 2; m.position.set(Math.cos(a) * R0, 0, Math.sin(a) * R0); g.add(m); }
